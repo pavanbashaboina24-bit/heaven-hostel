@@ -10,7 +10,7 @@
 //   CHAPTER 3   rat      (secrets.js)        feed the rat
 //               lever    (secrets.js)        fit the lever handle
 //               cellar   Tin box, the cellar 4-digit code from the chalk strokes
-//   FINAL       candles  Altar, terrace room 7 candles in order
+//   FINAL       candles  Owner's room (terrace), 7 registers in order
 //
 // All screens use the keyboard only (the game keeps the mouse locked):
 //   digits / letters = type    Backspace = delete    Enter = confirm    Q or Esc = leave
@@ -45,6 +45,12 @@ const CSS = `
 #hh-puz .cd{display:inline-block;margin:5px;padding:9px 12px;border:1px solid #6a5a44;background:#0c0a08;font-size:14px;color:#cfc6b0;min-width:80px}
 #hh-puz .cd i{display:block;font-style:normal;font-size:11px;color:#8d8775}
 #hh-puz .cd.on{border-color:#e0a030;color:#ffd890;background:#2a1a06}
+#hh-puz .ttt .tc.num{opacity:.28;font-size:.55em}
+#hh-puz .ttt{display:grid;grid-template-columns:repeat(3,78px);gap:8px;justify-content:center;margin:14px 0}
+#hh-puz .tc{width:78px;height:78px;border:1px solid #a8814f;background:#3a2c20;font-size:42px;line-height:78px;color:#ffe3a8;cursor:pointer;font-family:Georgia,serif}
+#hh-puz .tc:hover{background:#4a382a}
+#hh-puz .tc.win{background:#5a7a3a;color:#fff}
+#hh-puz .sc{font-size:13px;letter-spacing:.1em;color:#d9c7a0;margin-top:4px}
 `;
 
 let box = null, panel = null;
@@ -358,7 +364,7 @@ function sequence(def) {
 
     let seq = [];
 
-    const { body, msg } = frame(def.title, def.desc, "1-7  light a candle  -  Backspace  snuff the last  -  Enter  when all are lit  -  Q to leave");
+    const { body, msg } = frame(def.title, def.desc, "1-7  pull out a register  -  Backspace  put the last one back  -  Enter  when all seven are out  -  Q to leave");
 
     const row = document.createElement("div"); body.appendChild(row);
 
@@ -374,7 +380,7 @@ function sequence(def) {
 
             c.className = "cd" + (at >= 0 ? " on" : "");
 
-            c.innerHTML = "<i>" + (i + 1) + "</i>" + nm + (at >= 0 ? "<i>lit " + (at + 1) + "</i>" : "<i>&nbsp;</i>");
+            c.innerHTML = "<i>" + (i + 1) + "</i>" + nm + (at >= 0 ? "<i>pulled " + (at + 1) + "</i>" : "<i>&nbsp;</i>");
 
             row.appendChild(c);
         });
@@ -392,7 +398,7 @@ function sequence(def) {
 
             if (seq.every((v, i) => items[v] === def.answer[i])) right(def.id);
             else {
-                wrong(msg, "All seven flames gutter and die. Something is cold in the room.");
+                wrong(msg, "The registers slide back into the shelf with a dull thud. That is not the order.");
                 seq = [];
                 draw();
             }
@@ -464,12 +470,204 @@ export const PUZZLES = {
     },
 
     candles: {
-        id: "candles", type: "sequence", level: 4, title: "The seven candles",
-        desc: "Seven candles on the altar, each with a name scratched into the wax.\nPress a candle's number to light it. Light them in the order the boys joined in (1st, 2nd, 3rd ...).\nBackspace takes back the last one.",
+        id: "candles", type: "sequence", level: 4, title: "The seven registers",
+        desc: "Seven old registers on the owner's shelf, each with a boy's name written on the spine.\nPress a number to pull that register out. Pull them out in the order the boys joined in (1st, 2nd, 3rd ...).\nBackspace puts the last one back.",
         get items() { return theCase().candles.shown; },
         get answer() { return theCase().candles.order; }
     }
 };
+
+// ------------------------------------------------------
+// THE LITTLE GAME in Ramu's peaceful room: noughts and crosses on his old board.
+// You play the coins (X), the bangles (O) answer.  Nothing here is scary and nothing is needed
+// to finish the game: it is only a quiet break.
+// ------------------------------------------------------
+const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+const tttScore = { you: 0, bangles: 0, draws: 0 };
+
+function tttWinner(c) {
+
+    for (const l of TTT_LINES) {
+
+        if (c[l[0]] && c[l[0]] === c[l[1]] && c[l[0]] === c[l[2]]) return { who: c[l[0]], line: l };
+    }
+
+    return null;
+}
+
+function tttBest(c, me, turn, depth) {
+
+    const w = tttWinner(c);
+
+    if (w) return { score: w.who === me ? 10 - depth : depth - 10 };
+
+    if (c.every(Boolean)) return { score: 0 };
+
+    let best = null;
+
+    for (let i = 0; i < 9; i++) {
+
+        if (c[i]) continue;
+
+        c[i] = turn;
+
+        const r = tttBest(c, me, turn === "X" ? "O" : "X", depth + 1);
+
+        c[i] = null;
+
+        if (best === null || (turn === me ? r.score > best.score : r.score < best.score)) best = { score: r.score, move: i };
+    }
+
+    return best;
+}
+
+export function openRoomGame() {
+
+    audio.puzzle("tick");
+
+    document.body.dataset.puz = "digits";
+
+    const { body, msg } = frame(
+        "Ramu's game",
+        "An old wooden board, a few coins and some of his mother's glass bangles.\nYou are X, the bangles (the computer) are O. Get three in a row.",
+        "1-9 or tap  place your X  -  R  new game  -  Q  leave"
+    );
+
+    panel.style.background = "#241c15";
+
+    panel.style.borderColor = "#a8814f";
+
+    const grid = document.createElement("div");
+
+    grid.className = "ttt";
+
+    body.appendChild(grid);
+
+    const sc = document.createElement("div");
+
+    sc.className = "sc";
+
+    body.appendChild(sc);
+
+    let cells, over;
+
+    const cellEls = [];
+
+    const showScore = () => { sc.textContent = "you " + tttScore.you + "   -   bangles " + tttScore.bangles + "   -   draws " + tttScore.draws; };
+
+    const draw = (line) => {
+
+        cells.forEach((v, i) => {
+
+            cellEls[i].textContent = v === "X" ? "X" : v === "O" ? "O" : String(i + 1);
+
+            cellEls[i].classList.toggle("num", !v);
+            cellEls[i].classList.toggle("win", !!(line && line.includes(i)));
+        });
+    };
+
+    const finish = () => {
+
+        const w = tttWinner(cells);
+
+        if (w) {
+
+            over = true;
+
+            draw(w.line);
+
+            if (w.who === "X") { tttScore.you++; msg.style.color = "#9ad07a"; msg.textContent = "You won. Well played. (R for another game)"; }
+            else { tttScore.bangles++; msg.style.color = "#e0b070"; msg.textContent = "The bangles won this time. (R for another game)"; }
+
+            showScore();
+
+            return true;
+        }
+
+        if (cells.every(Boolean)) {
+
+            over = true;
+
+            tttScore.draws++;
+
+            msg.style.color = "#d9c7a0";
+
+            msg.textContent = "A draw. (R for another game)";
+
+            showScore();
+
+            return true;
+        }
+
+        return false;
+    };
+
+    const play = (i) => {
+
+        if (over || cells[i]) return;
+
+        cells[i] = "X";
+
+        audio.puzzle("tick");
+
+        draw();
+
+        if (finish()) return;
+
+        // the bangles answer: usually the best move, now and then a kind mistake
+        const free = cells.map((v, k) => (v ? -1 : k)).filter((k) => k >= 0);
+
+        const move = Math.random() < 0.22 ? free[Math.floor(Math.random() * free.length)] : tttBest(cells.slice(), "O", "O", 0).move;
+
+        cells[move] = "O";
+
+        draw();
+
+        finish();
+    };
+
+    const reset = () => {
+
+        cells = Array(9).fill(null);
+
+        over = false;
+
+        msg.style.color = "#d9c7a0";
+
+        msg.textContent = "Your move.";
+
+        draw();
+
+        showScore();
+    };
+
+    for (let i = 0; i < 9; i++) {
+
+        const b = document.createElement("button");
+
+        b.className = "tc";
+
+        b.type = "button";
+
+        b.addEventListener("click", () => play(i));
+
+        grid.appendChild(b);
+
+        cellEls.push(b);
+    }
+
+    reset();
+
+    begin((e) => {
+
+        if (/^Digit[1-9]$/.test(e.code)) { play(+e.code.slice(5) - 1); return; }
+
+        if (/^Numpad[1-9]$/.test(e.code)) { play(+e.code.slice(6) - 1); return; }
+
+        if (e.code === "KeyR" || e.code === "Enter") reset();
+    });
+}
 
 export function openPuzzle(id) {
 
@@ -545,7 +743,7 @@ export function addStation(interaction, parent, o) {
 
             if (left > 0) {
 
-                inventory.say("The candles will not light yet. " + left + " more clue" + (left > 1 ? "s" : "") + " must be found first.", 4);
+                inventory.say("The registers are jammed for now. " + left + " more clue" + (left > 1 ? "s" : "") + " must be found first.", 4);
 
                 audio.doorLocked();
 

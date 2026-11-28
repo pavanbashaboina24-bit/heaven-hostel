@@ -6,6 +6,7 @@ import { anim, ghostFx } from "./haunted.js";
 import { audio } from "./audio.js";
 import { events } from "./events.js";
 import { inventory } from "./inventory.js";
+import { taunt, speak } from "./ghostvoice.js";
 
 // ======================================================
 // THE GHOST OF HAVEN HOSTEL
@@ -248,6 +249,24 @@ const NAV = (function build() {
         link(y1, y2);
         link(y1, y3);
         link(y1, y4);
+        // (v23) more lawn inside the gate: he now walks out across the whole grass sometimes
+        const y5 = add(19.5, -9.0, 0, "room", { yard: true });
+        const y6 = add(19.5, 9.0, 0, "room", { yard: true });
+        const y7 = add(21.5, 14.5, 0, "room", { yard: true });
+        const y8 = add(21.5, -14.5, 0, "room", { yard: true });
+link(y3, y5); link(y4, y6); link(y6, y7); link(y5, y8);
+        // (v23) a ring of paths all round the compound (between the hostel and the wall), the kitchen and the back lawn
+        const ring = (pts) => pts.map(([x, z]) => add(x, z, 0, "room", { yard: true }));
+        const N = ring([[24, -23.5], [12, -23.5], [0, -23.5], [-12, -23.5], [-21, -23.5]]);
+        const Wn = ring([[-16.8, -8], [-16.8, 6], [-16.8, 14]]);
+        const S = ring([[-21, 23.5], [-12, 23.5], [0, 23.5], [12, 24.3], [24, 23.5]]);
+        for (let i = 0; i < N.length - 1; i++) link(N[i], N[i + 1]);
+        link(N[4], Wn[0]); link(Wn[0], Wn[1]); link(Wn[1], Wn[2]); link(Wn[2], S[0]);
+        for (let i = 0; i < S.length - 1; i++) link(S[i], S[i + 1]);
+        link(y8, N[0]); link(y7, S[4]);
+        const kn = add(14.5, 16.2, 0, "room", { yard: true });       // in front of the kitchen door
+        const kk = add(14.5, 20.0, 0, "room", { yard: true });       // inside the kitchen
+        link(y7, kn); link(kn, kk);
     }
 
     // (the paths over the roof are found by probing the real collision world: see addCrossings)
@@ -271,15 +290,19 @@ function floorOf(feetY) {
     return best;
 }
 
-function nearestNode(x, z, fl, types) {
+function nearestNode(x, z, fl, types, y) {
     let best = null;
     let bd = 1e9;
     for (const n of NAV.nodes) {
         if (n.fl !== fl) continue;
         if (types && types.indexOf(n.type) < 0) continue;
+        // (height matters on the terrace: the roof of the terrace room is above the room)
+        if (y !== undefined && Math.abs(n.y - y) > 1.8) continue;
         const d = (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z);
         if (d < bd) { bd = d; best = n; }
     }
+    // nothing at that height: fall back to the plain nearest one
+    if (!best && y !== undefined) return nearestNode(x, z, fl, types);
     return best;
 }
 
@@ -340,8 +363,8 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const angDiff = (a, b) => {
     let d = b - a;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
+    if (!isFinite(d)) return 0;   // (v25) a bad number can never lock the game in a loop
+    d = ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     return d;
 };
 
@@ -359,7 +382,12 @@ export class GhostSystem {
         // opened, and then he steps OUT of that door (main-door-unlocked is sent by yard.js)
         this.doorSpawn = null;
 
-        events.on("main-door-unlocked", (d) => { this.doorSpawn = d || null; this.cool = 0.4; });
+        // He is NOT shown when the door opens.  The voice scene (ghostvoice.js) plays first;
+        // only after it ("ghost-door-voice-done") does he start, after a random wait.
+        // (If the door is never opened, he starts on his own after a long, random time.)
+        events.on("main-door-unlocked", (d) => { this.doorSpawn = d || null; this.cool = rnd(70, 110); });
+
+        events.on("ghost-door-voice-done", () => { this.doorSpawn = null; this.cool = rnd(9, 26); });   // he comes from deep inside, never from the door you stand at
 
         // the ending cinematic: he is gone for good
         events.on("outro-start", () => { this.enabled = false; this.kill = null; this.model.setVisible(false); this.model.root.visible = false; });
@@ -467,7 +495,7 @@ export class GhostSystem {
 
         this.initBrain();
 
-        events.on("main-door-state", (open) => { YARD_OPEN = !!open; });
+events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"); });   // (v23) once opened, the compound stays free for him
         events.on("spiral-door", (open) => { SPIRAL_OPEN = !!open; });
         events.on("door", () => this.addNoise(11));
         events.on("flashlight", () => this.addNoise(5));
@@ -637,6 +665,50 @@ export class GhostSystem {
         }
         if (best) NAV.link(NAV.stairTop, best);
         this.terraceCells = cell.size;
+
+        // ---- the ROOF of the terrace room: up the ladder (east side of the room), then free cells ----
+        // (they are flagged spiral/roof so he does not wander there by himself, but he follows you up
+        //  and chases / attacks you on the roof)
+        {
+            const RY = 12 + 3.4;
+            const rn = (x, z, y, type) => NAV.add(x, z, 3, type, { y, spiral: true, roof: true });
+
+            const lf = rn(5.6, -10.0, 12.0, "stair");
+            const l1 = rn(4.8, -10.0, 13.2, "stair");
+            const l2 = rn(4.5, -10.0, 14.4, "stair");
+            const l3 = rn(3.7, -10.0, RY, "stair");
+
+            let fb = null, fd = 1e9;
+            for (const c of cell.values()) {
+                const d = Math.hypot(c.x - lf.x, c.z - lf.z);
+                if (d < fd) { fd = d; fb = c; }
+            }
+            if (fb && fd < 4) NAV.link(fb, lf);
+            NAV.link(lf, l1);
+            NAV.link(l1, l2);
+            NAV.link(l2, l3);
+
+            const rcell = new Map();
+            const rfree = (x, z) => { p.set(x, RY + EYE, z); return !this.cs.check(p, 0.35, EYE); };
+            for (let x = -3.3; x <= 3.31; x += 1.1) {
+                for (let z = -11.9; z <= -8.1; z += 1.1) {
+                    if (rfree(x, z)) rcell.set(x.toFixed(1) + "," + z.toFixed(1), rn(x, z, RY, "hall"));
+                }
+            }
+            for (const n of rcell.values()) {
+                for (const [dx, dz] of [[1.1, 0], [0, 1.1], [1.1, 1.1], [1.1, -1.1]]) {
+                    const m2 = rcell.get((n.x + dx).toFixed(1) + "," + (n.z + dz).toFixed(1));
+                    if (m2) NAV.link(n, m2);
+                }
+            }
+            let rb = null, rd = 1e9;
+            for (const c of rcell.values()) {
+                const d = Math.hypot(c.x - l3.x, c.z - l3.z);
+                if (d < rd) { rd = d; rb = c; }
+            }
+            if (rb) NAV.link(l3, rb);
+            this.roofCells = rcell.size;
+        }
 
         // ---- the BACK STAIRS (the iron spiral tower outside the hostel): over the bridge and down the spiral ----
         // (the same numbers as SPIRAL in spiral.js: centre -20.5,12, 16 treads a turn, 44 treads, 12 m high)
@@ -851,7 +923,9 @@ export class GhostSystem {
     playerInside() {
         const p = this.camera.position;
         // the terrace (on the roof) counts as inside: he walks up there too
-        return Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2;
+if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
+        // (v23) outside the hostel but inside the gate: he can hunt you there once the door has been opened
+        return YARD_OPEN && Math.abs(p.x) < 26 && Math.abs(p.z) < 26 && p.y < 3.4;
     }
 
     // choose where he will appear (never in view, never locked, never unfair)
@@ -1214,9 +1288,15 @@ export class GhostSystem {
     }
 
     // plan a walk to (x, z) on floor `fl`
-    goTo(x, z, fl) {
+    goTo(x, z, fl, y) {
 
         const pos = this.model.root.position;
+
+        // going to where YOU are: use your height (so he can come up on the roof)
+        if (y === undefined && this.player && this.player.pos && Math.hypot(this.player.pos.x - x, this.player.pos.z - z) < 1.5) {
+
+            y = this.player.pos.y - EYE;
+        }
 
         // in the middle of a flight he first finishes the flight (this is what
         // used to leave him stuck on the stairs), then he plans the rest
@@ -1229,7 +1309,7 @@ export class GhostSystem {
 
         const from = lead || this.nodeAtFeet();
 
-        const to = nearestNode(x, z, fl, ["hall", "room", "door", "stair"]);
+        const to = nearestNode(x, z, fl, ["hall", "room", "door", "stair"], y);
 
         if (!from || !to) {
             this.path = [];
@@ -1262,7 +1342,7 @@ export class GhostSystem {
 
         const p = this.model.root.position;
 
-        return nearestNode(p.x, p.z, this.fl);
+        return nearestNode(p.x, p.z, this.fl, null, this.gy);
     }
 
     // returns true when he has arrived
@@ -1771,7 +1851,11 @@ export class GhostSystem {
         }
 
         const here = this.model.root.position;
-
+        // (v23) with the main door open he sometimes walks straight out onto the lawn inside the gate
+        if (YARD_OPEN && Math.random() < 0.3) {
+            const lawn = NAV.nodes.filter((q) => q.yard && !q.locked);
+            if (lawn.length) { const q = pick(lawn); this.patrolFl = 0; return q; }
+        }
         // the nearest few: he goes room after room along the corridor
         const near = list.slice().sort((a, b) =>
             (Math.hypot(a.x - here.x, a.z - here.z) + Math.abs(a.fl - this.fl) * 12) -
@@ -2162,7 +2246,7 @@ export class GhostSystem {
 
         const style = r < 0.4 ? "listen" : r < 0.7 ? "knock" : "open";
 
-        this.checkT = 0;
+        this.checkT = 0; this._tauntDone = false;
 
         this.checkStyle = style;
 
@@ -2198,6 +2282,15 @@ export class GhostSystem {
         else {
 
             if (this.checkSnd === 0 && this.checkT > 0.6) { this.checkSnd = 1; audio.creak(x, y, z, 0.8); }
+        }
+
+        // while you hide he sometimes talks to you, by name (ghostvoice.js).  He does this at ANY
+        // place he checks, not only yours, so it never gives your hiding place away by itself.
+        if (!this._tauntDone && this.checkT > 1.0) {
+
+            this._tauntDone = true;
+
+            if (this.player && this.player.hidden && Math.random() < 0.4) taunt(x, z);
         }
 
         // he reaches for it slowly and leans closer
@@ -3353,9 +3446,18 @@ export class GhostSystem {
     // no blood effects (removed on request)
     bloodUpdate() { }
 
-    update(dt, t) {
+update(dt, t) {
 
         this.clock += dt;
+
+        // (v23) after the main door or the gate has been opened ONCE, the whole compound inside the gate is his
+        YARD_OPEN = inventory.flag("yard_free") || inventory.flag("main_unlocked") || inventory.flag("gate_broken");
+
+        // Room 101 and Room 104 are shut with a chain until you use their key; after that he may go in too
+        for (const n of NAV.nodes) {
+
+            if (n.room === 101 || n.room === 104) n.locked = !inventory.flag("unlocked_" + n.room);
+        }
 
         this.bloodUpdate(dt, !!this.kill && !this.dead);
 
@@ -4186,6 +4288,8 @@ export class GhostSystem {
         dx /= dl;
         dz /= dl;
 
+        // (v24) while he kills you he says it out loud
+        try { const gp = this.model.root.position; speak("Pray... you should go to hell!", { x: gp.x, z: gp.z, rate: 0.45, vol: 1.0 }); } catch (e) { /* no voice */ }
         this.kill = {
             t: 0,
             phase: 1,
@@ -4243,7 +4347,21 @@ export class GhostSystem {
 
         const m = this.model.root.position;
 
-        const from = nearestNode(m.x, m.z, k.camFl, ["hall", "door", "room"]);
+        // (v23) start from the nearest node he can really SEE from where he stands: he never
+        // drags you through a wall to reach the walking path
+        let from = null;
+        {
+            const a = new THREE.Vector3(m.x, FLOORS[k.camFl] + 1.0, m.z), b = new THREE.Vector3();
+            let fd = 1e9;
+            for (const n of NAV.nodes) {
+                if (n.fl !== k.camFl || ["hall", "door", "room"].indexOf(n.type) < 0) continue;
+                const d = Math.hypot(n.x - m.x, n.z - m.z);
+                if (d >= fd) continue;
+                b.set(n.x, a.y, n.z);
+                if (this.los(a, b, k.camFl)) { fd = d; from = n; }
+            }
+            if (!from) from = nearestNode(m.x, m.z, k.camFl, ["hall", "door", "room"]);
+        }
 
         // nearest unlocked room on this floor
         let best = null, bd = 1e9;
@@ -4364,7 +4482,7 @@ export class GhostSystem {
 
             m.x = base.x + k.dirX * dist;
             m.z = base.z + k.dirZ * dist;
-
+            m.y = base.y - EYE;   // (v24) on the stairs he stands on the SAME step height as you, not inside the stairs
             camY = base.y - Math.sin(p * Math.PI) * 0.07;
 
             // the camera snaps back, then looks up at his face
@@ -4389,7 +4507,7 @@ export class GhostSystem {
 
             m.x = base.x + k.dirX * 0.6;
             m.z = base.z + k.dirZ * 0.6;
-
+            m.y = base.y - EYE;
             // the rope end is tied round your neck (just below the camera)
             this.neck.set(
                 base.x + k.dirX * 0.1,
@@ -4417,7 +4535,8 @@ export class GhostSystem {
 
             this.noose(true, p, base);
 
-            this.dark(p * 0.5);
+            // (no dimming while he grabs you: the scene keeps its normal brightness)
+            this.dark(0);
 
             if (k.t >= 2.0) {
 
@@ -4475,6 +4594,12 @@ export class GhostSystem {
                     }
                 }
 
+                // (v23) a wall in the way (not a doorway): plan the walk again from a node he can see
+                if (n.type !== "door" && d > 0.6 && (k.reT = (k.reT || 0) + dt) > 0.5) {
+                    k.reT = 0;
+                    const a2 = new THREE.Vector3(m.x, FLOORS[k.camFl] + 1.0, m.z), b2 = new THREE.Vector3(n.x, a2.y, n.z);
+                    if (!this.los(a2, b2, k.camFl)) this.planDrag();
+                }
                 if (d < 0.35) {
                     k.pi++;
                 }
@@ -4533,7 +4658,8 @@ export class GhostSystem {
 
             this.noose(true, 1, null, camX, camY, camZ);
 
-            this.dark(0.55);
+            // (no dimming while you are dragged: the scene keeps its normal brightness)
+            this.dark(0);
 
             leftTo = null;
             rightTo = this.rightTarget.copy(this.neck);
@@ -4624,11 +4750,15 @@ export class GhostSystem {
 
                 audio.ghostSfx("growl", m.x, this.eye.y, m.z, 1.3);
                 audio.ghostWarn(1, 0);
+
+                // the killing blow: a heavy impact and a strong, smooth camera shake that fades out
+                audio.ghostSfx("slam", m.x, this.eye.y, m.z, 1.4);
+                setTimeout(() => audio.play("thud", { vol: 1.2, send: 0.3, ui: true }), 80);
+                k.hit = 1;
             }
 
-            const fadeP = clamp((k.t - 2.0) / 1.6, 0, 1);
-
-            this.dark(0.55 + fadeP * 0.45);
+            // normal brightness until the very end, then it goes to black
+            this.dark(clamp((k.t - 2.7) / 1.0, 0, 1));
 
             ghostFx.power = 1;
 
@@ -4663,6 +4793,17 @@ export class GhostSystem {
             camZ = cam.position.z;
         }
 
+        // ---- the killing blow: a strong but smooth shake (slow waves, not jitter) ----
+        let hitX = 0, hitY = 0;
+
+        if (k.hit > 0) {
+
+            hitX = Math.sin(k.t * 15) * 0.075 * k.hit;
+            hitY = Math.cos(k.t * 12) * 0.065 * k.hit;
+            roll += Math.sin(k.t * 11) * 0.11 * k.hit;
+            k.hit = Math.max(0, k.hit - dt * 0.75);
+        }
+
         // ---- apply the camera ----
         cam.fov += (fov - cam.fov) * Math.min(1, dt * 6);
 
@@ -4671,8 +4812,8 @@ export class GhostSystem {
         if (k.phase !== 6) {
 
             cam.position.set(
-                camX + jx * 0.03,
-                camY + jy * 0.025,
+                camX + jx * 0.03 + hitX,
+                camY + jy * 0.025 + hitY,
                 camZ
             );
 

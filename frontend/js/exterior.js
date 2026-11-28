@@ -4,7 +4,7 @@ import * as THREE from
 import {
     RB, M, U, anim, mulberry32, canvasTexture, once, blob, crack,
     bloodDrips, plateTex, textTex, newBuilder, bulb, applyBoxUV,
-    registerDoor, mergeMeshes, placeSpider, placeWeb, getPlayer, frameHooks
+registerDoor, mergeMeshes, placeSpider, placeWeb, getPlayer, frameHooks, hideSpot, getDoorMaterial
 } from "./haunted.js";
 
 import { events } from "./events.js";
@@ -14,7 +14,7 @@ import { story } from "./story.js";
 import { locks } from "./locks.js";
 import { buildHorror } from "./horror.js";
 import { buildBoy } from "./swing.js";
-import { addCrypt } from "./mystery.js";
+import { addGraveEntrance, ENTRANCE } from "./mystery.js";
 // ======================================================
 // THE OUTSIDE OF HAVEN HOSTEL
 //
@@ -1008,7 +1008,7 @@ function deadTree(R, x, z, rng, scale, collide, detail) {
     addLimb(R, trunk, r, r * 0.16, detail > 1 ? 9 : 6, 1.5, rng);
 
     // a dark hollow knot on the trunk
-    if (detail > 1 && rng() < 0.8) {
+    if (detail > 99 && rng() < 0.8) {   // (v23: no dark hole on the trunks)
 
         const ky = h * (0.12 + rng() * 0.18);
 
@@ -1113,12 +1113,11 @@ function gravestone(R, x, z, rng, cross) {
 
     const e = E();
 
-    const yaw = (rng() - 0.5) * 0.7;
-
-    const tilt = (rng() - 0.5) * 0.25;
+const yaw = 0;      // (v24) tidy graveyard: every stone stands straight, in line
+    const tilt = 0;
 
     // mound of fresh soil
-    R.box(e.soil, 1.0, 0.18, 2.0, x, 0, z + 1.0, { ry: yaw });
+R.box(e.soil, 1.0, 0.14, 2.0, x, 0, z + 1.0);
 
     // the stone / cross is solid
     R.collider(0.7, 1.3, 0.45, x, 0, z);
@@ -1131,9 +1130,8 @@ function gravestone(R, x, z, rng, cross) {
     }
     else {
 
-        R.box(e.stone, 0.6, 0.9 + rng() * 0.4, 0.14, x, 0, z, { ry: yaw, rz: tilt });
-
-        R.cyl(e.stone, 0.6, 0.14, x, 0.9, z, { rx: Math.PI / 2, ry: yaw });
+R.box(e.stone, 0.6, 1.0, 0.14, x, 0, z, { ry: yaw, rz: tilt });
+        R.cyl(e.stone, 0.6, 0.14, x, 0.93, z, { rx: Math.PI / 2, ry: yaw });
     }
 }
 
@@ -1168,7 +1166,8 @@ function buildFacade(R, rng) {
 
         R.box(e.stone, 31.0, 0.26, 0.45, 0, y, S + 0.07);
 
-        R.box(e.stone, 0.45, 0.26, 31.0, -S - 0.07, y, 0);
+if (y > 11) { R.box(e.stone, 0.45, 0.26, 26.3, -S - 0.07, y, -2.35); R.box(e.stone, 0.45, 0.26, 2.3, -S - 0.07, y, 14.35); }
+        else R.box(e.stone, 0.45, 0.26, 31.0, -S - 0.07, y, 0);
 
         R.box(e.stone, 0.45, 0.26, 31.0, S + 0.07, y, 0);
     }
@@ -1188,7 +1187,9 @@ function buildFacade(R, rng) {
 
     R.box(e.stone, 31.0, 0.2, 0.7, 0, 13.2, S - 0.2);
 
-    R.box(e.stone, 0.7, 0.2, 31.0, -S + 0.2, 13.2, 0);
+// (v24) the west cap is cut where the back-stairs gate stands (z 10.8 .. 13.2): nothing runs through the gate
+    R.box(e.stone, 0.7, 0.2, 26.3, -S + 0.2, 13.2, -2.35);
+    R.box(e.stone, 0.7, 0.2, 2.3, -S + 0.2, 13.2, 14.35);
 
     R.box(e.stone, 0.7, 0.2, 31.0, S - 0.2, 13.2, 0);
 
@@ -1212,6 +1213,8 @@ function buildFacade(R, rng) {
 
                 const z = side * S;
 
+                // (v23) the window with its sill and shutters is SOLID from outside: you cannot walk into it
+                if (fy === 0) R.collider(3.0, 3.0, 0.9, x, 0, z + side * 0.3);
                 // stone sill + head
                 R.box(e.stone, 2.1, 0.14, 0.45, x, fy + 0.9, z + side * 0.08);
 
@@ -1342,12 +1345,7 @@ function buildPorch(R, rng) {
 
     R.box(e.stone, 0.35, 0.3, 2.4, 15.35, 3.1, 0);
 
-    // skull over the door with red eyes
-    R.sph(M().plaster, 0.34, 15.5, 3.55, 0);
-
-    R.sph(m.eyes, 0.07, 15.66, 3.6, -0.09);
-
-    R.sph(m.eyes, 0.07, 15.66, 3.6, 0.09);
+    // (a plain stone lintel: nothing is mounted over the door)
 
     // porch lanterns (flicker)
     for (const [lz, dead] of [[-2.1, false], [2.1, true]]) {
@@ -1465,6 +1463,10 @@ function buildCompound(R, rng) {
     // four sides (east side is split for the gate)
     wallSegment(R, -W, -W, W, -W);
 
+    // two short wing walls that run OUT from the gate pillars to frame the entrance
+    // (the wall now has a proper gateway instead of just ending at the pillars)
+// (v23: the two wing walls in front of the gate are removed)
+
     wallSegment(R, -W, W, W, W);
 
     wallSegment(R, -W, -W, -W, W);
@@ -1516,9 +1518,8 @@ function buildCompound(R, rng) {
 
         const cz = side === 0 ? -W : side === 1 ? W : t;
 
-        R.sph(m.dark, 0.3, cx, WALL_H + 0.68, cz);
-
-        R._m(U.cone, m.dark, 0.1, 0.22, 0.1, cx + 0.14, WALL_H + 0.72, cz, { rz: -1.57 });
+R.sph(m.dark, 0.3, cx, WALL_H + 0.2, cz);          // (v23) the crow SITS on the wall top, not in the air
+        R._m(U.cone, m.dark, 0.1, 0.22, 0.1, cx + 0.14, WALL_H + 0.24, cz, { rz: -1.57 });
     }
 }
 
@@ -1533,7 +1534,7 @@ function buildGate(R, rng) {
 
     const GH = 3.0;                    // gate height
 
-    // gate pillars with skulls and lanterns
+    // gate pillars with stone caps and lanterns
     for (const pz of [-GATE_HALF - 0.6, GATE_HALF + 0.6]) {
 
         R.box(e.stone, 1.2, 4.2, 1.2, W, 0, pz);
@@ -1542,14 +1543,8 @@ function buildGate(R, rng) {
 
         R.collider(1.2, 4.2, 1.2, W, 0, pz);
 
-        // skull on top, glowing eyes
-        R.sph(e.bone, 0.38, W, 4.7, pz);
-
-        R.box(e.bone, 0.24, 0.12, 0.22, W + 0.06, 4.45, pz);
-
-        R.sph(m.eyes, 0.08, W + 0.17, 4.75, pz - 0.1);
-
-        R.sph(m.eyes, 0.08, W + 0.17, 4.75, pz + 0.1);
+        // a plain round stone cap on each pillar
+        R.sph(e.stone, 0.5, W, 4.6, pz);
 
         // lantern bolted to the pillar
         R.box(e.blackIron, 0.3, 0.45, 0.3, W + 0.75, 2.6, pz);
@@ -1852,6 +1847,8 @@ function buildGate(R, rng) {
         // (the visibility is set below, once we know whether the gate has locked behind you)
         leaves.chainG = chainG;
 
+        leaves.lockG = lockG;
+
         leaves.brokenG = brokenG;
 
         anim.swings.push({ g: lockG, speed: 1.1, phase: 0.4, amp: 0.04 });
@@ -1884,11 +1881,11 @@ function buildGate(R, rng) {
         const p = getPlayer();
 
         // far enough inside that the swinging leaves cannot touch you
-        if (!p || p.hidden || story.busy || p.pos.x > W - 2.8 || Math.abs(p.pos.z) > 6) return;
+        if (!p || p.hidden || story.busy || p.pos.x > W - 2.0 || Math.abs(p.pos.z) > 6) return;
 
         inventory.setFlag("gate_locked_in");
 
-        gateCinematic(p, handles);
+        gateCinematic(p, handles, leaves);
     });
 
     const toggleAll = () => {
@@ -1978,6 +1975,8 @@ function buildGate(R, rng) {
 // GROUND, ROAD, FOREST, GRAVEYARD, PROPS
 // ======================================================
 
+let groundCover = null;
+
 function buildGround(scene) {
 
     const e = E();
@@ -1986,23 +1985,49 @@ function buildGround(scene) {
 
     if (t) t.repeat.set(160, 160);
 
-    const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(900, 900),
-        new THREE.MeshStandardMaterial({
-            map: t || null,
-            color: t ? 0xffffff : 0x1b1f15,
-            roughness: 1,
-            emissive: 0x0a0c10,
-            emissiveMap: t || null,
-            emissiveIntensity: 0.5
-        })
-    );
+    const groundMat = new THREE.MeshStandardMaterial({
+        map: t || null,
+        color: t ? 0xffffff : 0x1b1f15,
+        roughness: 1,
+        emissive: 0x0c0b09,
+        emissiveMap: t || null,
+        emissiveIntensity: 0.5
+    });
 
-    ground.rotation.x = -Math.PI / 2;
+    // the ground is made of strips with one rectangle left out (where the graveyard stairs are).
+    // A cover with the very same ground texture fills the gap, so nobody can tell it is there
+    // until the entrance is revealed (mystery.js).
+    const quad = (x0, x1, z0, z1) => {
 
-    ground.position.y = -0.04;
+        const g = new THREE.BufferGeometry();
 
-    scene.add(ground);
+        g.setAttribute("position", new THREE.Float32BufferAttribute([x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1], 3));
+
+        g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+
+        const U = (x) => (x + 450) / 900, V = (z) => (450 - z) / 900;
+
+        g.setAttribute("uv", new THREE.Float32BufferAttribute([U(x0), V(z0), U(x1), V(z0), U(x1), V(z1), U(x0), V(z1)], 2));
+
+        g.setIndex([0, 2, 1, 0, 3, 2]);
+
+        const m = new THREE.Mesh(g, groundMat);
+
+        m.position.y = -0.04;
+
+        scene.add(m);
+
+        return m;
+    };
+
+    const H = ENTRANCE;
+
+    quad(-450, H.x0, -450, 450);
+    quad(H.x1, 450, -450, 450);
+    quad(H.x0, H.x1, -450, H.z0);
+    quad(H.x0, H.x1, H.z1, 450);
+
+    groundCover = quad(H.x0, H.x1, H.z0, H.z1);
 
     // dirt road from the gate out into the forest
     const rt = roadTex();
@@ -2056,29 +2081,7 @@ function buildProps(R, rng) {
         R._m(U.pln, e.puddle, s, s * 0.6, 1, px, 0.012, pz, { rx: -Math.PI / 2 });
     }
 
-    // wrecked van at the side of the road
-    {
-        const vx = 46;
-        const vz = 6.5;
-
-        R.box(e.van, 5.0, 1.5, 2.1, vx, 0.5, vz, { ry: 0.25 });
-
-        R.box(e.van, 2.0, 1.0, 2.0, vx + 1.1, 1.9, vz + 0.1, { ry: 0.25 });
-
-        R.box(e.glassDark, 0.04, 0.7, 1.8, vx + 2.15, 2.0, vz - 0.05, { ry: 0.25 });
-
-        for (const [dx, dz] of [[-1.6, -1.1], [-1.6, 1.1], [1.6, -1.1], [1.6, 1.1]]) {
-
-            R.cyl(m.dark, 0.8, 0.3, vx + dx, 0.0, vz + dz, { rx: Math.PI / 2, ry: 0.25 });
-        }
-
-        // open rear door, blood on the side
-        R.box(e.van, 0.08, 1.4, 1.0, vx - 2.6, 0.55, vz + 1.6, { ry: 1.5 });
-
-        R.pln(m.blood, 1.4, 1.0, vx - 0.5, 1.0, vz + 1.07, { ry: 0.25 + Math.PI });
-
-        R.collider(5.0, 2.4, 2.2, vx, 0, vz);
-    }
+    // (the wrecked van is gone: the road outside the gate is kept simple, see buildOutsideGate)
 
     // wooden warning sign by the road: a post with the board bolted flat
     // onto its road side (-x); the lettering sits right on the board
@@ -2260,7 +2263,7 @@ function buildProps(R, rng) {
             // look around, and look DOWN to see your hands and legs
             p.enterHide({
                 pos: eye, yaw: -Math.PI / 2, pitch: 0, exit, rest: true,
-                yawRange: 1.6, pitchMin: -1.3, pitchMax: 0.7
+                yawRange: 1.3, pitchMin: -0.25, pitchMax: 0.55
             });
         };
 
@@ -2365,6 +2368,504 @@ function buildProps(R, rng) {
     }
 }
 
+// ======================================================
+// THE OLD KITCHEN  -  a small separate hut in the south-east of the yard, inside the compound.
+//   x 11..18, z 17.5..22.5.  The door is on the north side (facing the hostel).
+//   Stove, gas cylinder, vessels, plates and utensils, shelves, a small table, water containers,
+//   old supplies.  Abandoned: the roof sheet is bent, the door hangs off, things are dusty.
+// ======================================================
+function buildKitchen(R, rng) {
+
+    const e = E();
+
+    const X0 = 11, X1 = 18, Z0 = 17.5, Z1 = 22.5;
+
+    const cx = (X0 + X1) / 2, cz = (Z0 + Z1) / 2;
+
+    const std = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 1 }, extra || {}));
+
+    const metal = std(0x7a7a78, { roughness: 0.55, metalness: 0.6 });
+    const rustM = std(0x6a3a22, { roughness: 0.9, metalness: 0.3 });
+    const soot = std(0x1c1a18);
+    const blue = std(0x2a5a8a, { roughness: 0.7 });
+    const clay = std(0x9a5a3a);
+    const sack = std(0x8a7a58);
+    const plate = std(0xd9d2bc, { roughness: 0.95 });           // plain, dull plates (nothing shiny)
+    const gasRed = std(0x9a2a24, { roughness: 0.7, metalness: 0.2 });
+    const logM = std(0x4a3626, { roughness: 1 });
+    const logM2 = std(0x3a2a1c, { roughness: 1 });
+    const shingle = std(0x3e3128, { roughness: 1 });
+    const shingle2 = std(0x2e241c, { roughness: 1 });
+    const cabinet = std(0x44575a, { roughness: 0.9 });
+    const cabinet2 = std(0x364648, { roughness: 0.9 });
+    const top = std(0x5c5448, { roughness: 0.9 });
+    const tileA = std(0x9a9a8a, { roughness: 0.95 }), tileB = std(0x2c3b42, { roughness: 0.95 });
+    const soil = std(0x2a2218);
+    const cloth = std(0x7a5a4a, { roughness: 1, side: THREE.DoubleSide });
+
+    // ---- floor: an old chequered tile floor, cracked, with grass and soil coming up through it ----
+    const T = 0.5;
+
+    for (let ix = 0; ix < Math.round((X1 - X0) / T); ix++) {
+
+        for (let iz = 0; iz < Math.round((Z1 - Z0) / T); iz++) {
+
+            const tx0 = X0 + ix * T + T / 2, tz0 = Z0 + iz * T + T / 2;
+
+            if (rng() < 0.3) R.box(soil, T, 0.03, T, tx0, 0, tz0);                    // the tile is gone: bare earth
+            else R.box((ix + iz) % 2 ? tileA : tileB, T - 0.012, 0.03, T - 0.012, tx0, 0, tz0);
+        }
+    }
+
+    // ---- walls: real log-cabin walls (horizontal logs); the colliders stay as they were ----
+    const wall = (w, h, d, x, y, z) => { R.collider(w, h, d, x, y, z); };
+
+    const LOG = 0.32;
+
+    const logsX = (xa, xb, z, yc, m) => R.cyl(m, LOG, xb - xa + 0.02, (xa + xb) / 2, yc - (xb - xa + 0.02) / 2, z, { rz: Math.PI / 2 });
+
+    const logsZ = (za, zb, x, yc, m) => R.cyl(m, LOG, zb - za + 0.02, x, yc - (zb - za + 0.02) / 2, (za + zb) / 2, { rx: Math.PI / 2 });
+
+    for (let r = 0; r < 8; r++) {
+
+        const yc = 0.16 + r * LOG, m = r % 2 ? logM : logM2;
+
+        // north wall (door gap 13.9 .. 15.1, up to y 2.1)
+        if (yc < 2.15) { logsX(X0, 13.9, Z0, yc, m); logsX(15.1, X1, Z0, yc, m); } else logsX(X0, X1, Z0, yc, m);
+
+        // south wall (window gap 13.8 .. 15.2, y 1.0 .. 2.0)
+        if (yc > 0.85 && yc < 2.15) { logsX(X0, 13.8, Z1, yc, m); logsX(15.2, X1, Z1, yc, m); } else logsX(X0, X1, Z1, yc, m);
+
+        logsZ(Z0, Z1, X0, yc, m);
+
+        logsZ(Z0, Z1, X1, yc, m);
+    }
+
+    wall(13.9 - X0, 2.6, 0.3, (X0 + 13.9) / 2, 0, Z0);
+    wall(X1 - 15.1, 2.6, 0.3, (15.1 + X1) / 2, 0, Z0);
+    wall(13.8 - X0, 2.6, 0.3, (X0 + 13.8) / 2, 0, Z1);
+    wall(X1 - 15.2, 2.6, 0.3, (15.2 + X1) / 2, 0, Z1);
+    R.collider(1.4, 1.0, 0.3, 14.5, 0, Z1);
+    wall(0.3, 2.6, Z1 - Z0 + 0.3, X0, 0, cz);
+    wall(0.3, 2.6, Z1 - Z0 + 0.3, X1, 0, cz);
+
+    // window frame, bars and a torn curtain
+    R.box(e.wood, 1.5, 0.06, 0.2, 14.5, 0.97, Z1 - 0.05);
+    R.box(e.wood, 1.5, 0.06, 0.2, 14.5, 2.0, Z1 - 0.05);
+    for (let i = 0; i < 4; i++) R.box(e.blackIron, 0.03, 1.0, 0.03, 14.0 + i * 0.33, 1.0, Z1 - 0.12);
+    R.box(cloth, 0.5, 0.85, 0.02, 14.15, 1.1, Z1 - 0.2, { rz: 0.04 });
+    R.box(cloth, 0.4, 0.7, 0.02, 14.85, 1.2, Z1 - 0.2, { rz: -0.05 });
+
+    // ---- a real pitched roof: wooden shingles in rows, a ridge beam, gable ends in planks ----
+    const rise = 1.05, run = (Z1 - Z0) / 2 + 0.35, ang = Math.atan2(rise, run), slen = Math.hypot(rise, run);
+
+    for (const side of [-1, 1]) {
+
+        const zc = cz + side * run / 2, yc = 2.62 + rise / 2 + 0.05;
+
+        R.box(shingle, 7.7, 0.07, slen, cx, yc - 0.035, zc, { rx: side * ang });
+
+        for (let k = 0; k < 7; k++) {
+
+            const f = (k + 0.5) / 7, zz = cz + side * (run * (1 - f) + 0.0), yy = 2.62 + 0.05 + rise * f + 0.05;
+
+            R.box(k % 2 ? shingle2 : shingle, 7.76, 0.05, 0.42, cx, yy, cz + side * run * (1 - f), { rx: side * ang });
+        }
+    }
+
+    R.box(e.wood, 7.9, 0.14, 0.18, cx, 2.62 + rise + 0.07, cz);                                // ridge beam
+
+    for (let i = 0; i < 4; i++) R.box(e.wood, 7.5, 0.12, 0.14, cx, 2.55, Z0 + 0.3 + i * 1.5);   // rafter beams under it
+
+    for (const gx of [X0, X1]) {
+
+        for (const [w, yb] of [[4.6, 2.6], [3.3, 2.9], [2.0, 3.2], [0.8, 3.5]]) R.box(logM2, 0.28, 0.32, w, gx, yb, cz);
+    }
+
+    // a chimney over the stove
+    R.box(e.stone, 0.8, 1.5, 0.8, X0 + 0.8, 3.0, cz);
+
+    // the door: hangs off one hinge
+// (v24: the kitchen door is a real hinged door: see buildKitchenExtras)
+
+    // ---- the stove (clay chulha, two burners) on the west wall ----
+    const sx = X0 + 0.7, sz = cz;
+
+    R.box(clay, 0.9, 0.7, 1.4, sx, 0, sz);
+    R.collider(0.95, 0.9, 1.45, sx, 0, sz);
+    for (const dz of [-0.35, 0.35]) R.cyl(soot, 0.34, 0.03, sx, 0.7, sz + dz);
+    R.cyl(metal, 0.46, 0.28, sx, 0.7, sz - 0.35);
+    R.cyl(metal, 0.42, 0.03, sx, 0.98, sz - 0.35);
+    R.cyl(rustM, 0.4, 0.12, sx, 0.7, sz + 0.35);
+
+    for (let i = 0; i < 6; i++) R.cyl(e.wood, 0.1, 0.9, X0 + 0.5 + (i % 3) * 0.14, 0.1 + Math.floor(i / 3) * 0.14, Z1 - 1.0 + (i % 2) * 0.1, { rx: Math.PI / 2 });
+    R.collider(0.5, 0.4, 0.95, X0 + 0.6, 0, Z1 - 0.7);
+
+    // ---- gas cylinders in the north-west corner ----
+    R.cyl(gasRed, 0.32, 0.8, X0 + 0.5, 0, Z0 + 0.55);
+    R.cyl(metal, 0.12, 0.1, X0 + 0.5, 0.8, Z0 + 0.55);
+    R.cyl(gasRed, 0.3, 0.7, X0 + 0.95, 0, Z0 + 0.5);
+    R.collider(0.9, 0.9, 0.5, X0 + 0.72, 0, Z0 + 0.55);
+
+    // ---- a proper kitchen counter along the south wall: base cabinets, doors, worktop, sink, hanging wall cupboards ----
+    for (const [bx, bw] of [[12.2, 1.9], [16.5, 1.9]]) {
+
+        R.box(cabinet, bw, 0.86, 0.55, bx, 0, Z1 - 0.4);
+
+        for (let i = 0; i < 2; i++) {
+
+            const dx = bx - bw / 4 + i * bw / 2;
+
+            R.box(cabinet2, bw / 2 - 0.08, 0.7, 0.03, dx, 0.08, Z1 - 0.11, { ry: i ? 0.0 : 0.0 });
+
+            R.box(metal, 0.02, 0.14, 0.02, dx + (i ? -0.2 : 0.2), 0.45, Z1 - 0.08);
+        }
+
+        R.box(top, bw + 0.06, 0.05, 0.62, bx, 0.86, Z1 - 0.4);
+
+        R.collider(bw, 0.95, 0.6, bx, 0, Z1 - 0.4);
+
+        // wall cupboards: one door hangs open
+        R.box(cabinet, bw, 0.7, 0.34, bx, 1.55, Z1 - 0.2);
+        R.box(cabinet2, bw / 2 - 0.06, 0.6, 0.025, bx - bw / 4, 1.6, Z1 - 0.025);
+        R.box(cabinet2, bw / 2 - 0.06, 0.6, 0.025, bx + bw / 4 + 0.15, 1.6, Z1 - 0.12, { ry: 0.9 });
+
+        // plain plates, jars and pots on the worktop
+        for (let i = 0; i < 3; i++) R.cyl(plate, 0.24, 0.03, bx - 0.5 + i * 0.01, 0.91 + i * 0.03, Z1 - 0.4);
+        for (let i = 0; i < 2; i++) R.cyl(rustM, 0.2, 0.2, bx + 0.2 + i * 0.3, 0.91, Z1 - 0.45);
+    }
+
+    // the sink between them
+    R.box(metal, 0.7, 0.04, 0.45, 14.5, 0.88, Z1 - 0.38);
+    R.box(std(0x2a2a28), 0.56, 0.02, 0.34, 14.5, 0.9, Z1 - 0.38);
+    R.cyl(metal, 0.05, 0.3, 14.5, 0.9, Z1 - 0.62);
+
+    // ---- an old refrigerator and a broken cupboard on the east wall ----
+R.collider(0.9, 1.9, 0.8, X1 - 0.6, 0, Z0 + 2.0);   // (v24: the fridge is built in buildKitchenExtras - its door opens)
+
+    // ---- a heavy centre table (butcher block) with plain plates, a board and a jug ----
+    const tx = 15.0, tz = 19.9;
+
+    R.box(e.wood, 1.7, 0.08, 0.9, tx, 0.84, tz);
+    for (const dx of [-0.75, 0.75]) for (const dz of [-0.35, 0.35]) R.box(e.wood, 0.08, 0.84, 0.08, tx + dx, 0, tz + dz);
+    R.box(e.wood, 1.6, 0.05, 0.8, tx, 0.25, tz);
+    R.collider(1.75, 0.95, 0.95, tx, 0, tz);
+
+    for (let i = 0; i < 3; i++) R.cyl(plate, 0.26, 0.03, tx - 0.5 + i * 0.4, 0.92, tz - 0.12 + (i % 2) * 0.2);
+    R.box(std(0x7a5a38), 0.4, 0.03, 0.26, tx + 0.5, 0.92, tz + 0.2, { ry: 0.3 });
+    R.cyl(clay, 0.2, 0.26, tx - 0.55, 0.92, tz + 0.3);
+
+    // a stool
+    R.box(e.wood, 0.34, 0.05, 0.34, tx - 1.3, 0.42, tz + 0.1);
+    for (const dx of [-0.13, 0.13]) for (const dz of [-0.13, 0.13]) R.box(e.wood, 0.04, 0.42, 0.04, tx - 1.3 + dx, 0, tz + 0.1 + dz);
+
+    // ---- water drums and clay pots ----
+    R.cyl(blue, 0.56, 0.9, X1 - 0.5, 0, Z1 - 0.7);
+    R.sph(clay, 0.55, X1 - 0.5, 0.28, Z1 - 1.5);
+    R.collider(0.6, 0.9, 1.5, X1 - 0.5, 0, Z1 - 1.1);
+
+    // ---- old supplies ----
+R.collider(1.0, 1.9, 0.7, 16.5, 0, Z0 + 0.45);   // (v24: a tall cupboard you can hide in stands here - see buildKitchenExtras)
+    R.cyl(std(0x4a6a8a, { roughness: 0.7, metalness: 0.3 }), 0.34, 0.3, 17.0, 0, 20.9);
+    R.box(e.wood, 0.03, 1.4, 0.03, 12.6, 0, Z0 + 0.4, { rz: 0.12 });
+
+    // a few broken plates on the floor
+    for (let i = 0; i < 4; i++) R.box(plate, 0.1 + rng() * 0.08, 0.015, 0.08, 13.4 + rng() * 2.2, 0.04, 19.0 + rng() * 2.4, { ry: rng() * 6 });
+
+    // ---- GRASS growing up through the broken floor, all over the kitchen ----
+for (let i = 0; i < 0; i++) {   // (v24: no grass inside the kitchen)
+
+        const gx = X0 + 0.5 + rng() * (X1 - X0 - 1.0), gz = Z0 + 0.5 + rng() * (Z1 - Z0 - 1.0);
+
+        // keep the doorway and the table's top clear
+        if (Math.abs(gx - tx) < 0.8 && Math.abs(gz - tz) < 0.5) continue;
+
+const s = 0.6 + rng() * 0.7, yaw = rng() * 3;
+
+        R._m(U.pln, e.grass, s, s, 1, gx, s / 2, gz, { ry: yaw });
+        R._m(U.pln, e.grass, s, s, 1, gx, s / 2, gz, { ry: yaw + 1.57 });
+    }
+
+    // ---- two hanging lamps on cords (a dim lantern light in the middle) ----
+    for (const lx of [cx - 1.4, cx + 1.4]) {
+
+        R.cyl(soot, 0.02, 0.9, lx, 2.3, cz);
+        R.cyl(std(0x3a3a38, { roughness: 0.6, metalness: 0.5 }), 0.34, 0.16, lx, 2.15, cz);
+    }
+
+    bulb(R, cx, cz, false, "Y", { y: 2.0, top: 2.6, color: 0xffc27a, light: 0xffaa55 });
+}
+
+// ======================================================
+// THE KITCHEN: a real hinged door, a fridge that opens, and two places to hide (v24)
+// ======================================================
+function buildKitchenExtras(R, scene, cs, interaction) {
+
+    const e = E();
+    const std = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.95 }, extra || {}));
+    const G = new THREE.Group();
+    scene.add(G);
+    const box = (mat, w, h, d, x, y, z, parent) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y + h / 2, z);
+        (parent || G).add(m);
+        return m;
+    };
+    const Z0 = 17.5;
+
+    // ---- the door: the same kind of door as every room, hinged on the right, opens INTO the kitchen ----
+    {
+        const pivot = new THREE.Group();
+        pivot.position.set(15.1, 0, Z0);
+        G.add(pivot);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.1, 0.1), getDoorMaterial());
+        door.position.set(-0.6, 1.05, 0);
+        pivot.add(door);
+        const knobM = std(0x9a7a3a, { metalness: 0.7, roughness: 0.4 });
+        for (const dz of [-0.08, 0.08]) {
+            const k = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), knobM);
+            k.position.set(-1.05, 1.0, dz);
+            door.add(k);
+        }
+        const handle = registerDoor(pivot, 0, 1.7, false, "room");
+        door.userData.isOpen = false;
+        door.userData.pivot = pivot;
+        door.userData.getPrompt = () => "Press E - " + (handle.isOpen ? "Close" : "Open") + " the kitchen door";
+        door.userData.interact = () => { handle.toggle(); door.userData.isOpen = handle.isOpen; };
+        cs.add(door);
+        interaction.add(door);
+    }
+
+    // ---- the fridge: a hollow shell with shelves; the door swings open ----
+    {
+        const fx = 17.4, fz = 19.5, W = 0.75, D = 0.75, H = 1.85, T = 0.05;
+        const outer = std(0x4a6064, { roughness: 0.8 }), inner = std(0xb9bdb4);
+        box(outer, T, H, W, fx + D / 2 - T / 2, 0, fz);                 // back
+        box(outer, D, H, T, fx, 0, fz - W / 2 + T / 2);                 // sides
+        box(outer, D, H, T, fx, 0, fz + W / 2 - T / 2);
+        box(outer, D, T, W, fx, H - T, fz);                             // top
+        box(outer, D, T, W, fx, 0, fz);                                 // bottom
+        for (const sy of [0.5, 0.95, 1.4]) box(inner, D - 0.1, 0.02, W - 0.1, fx, sy, fz);       // shelves
+        // what is inside (dull, old, nothing shiny)
+        const jar = std(0x6a7a4a), tin = std(0x8a8a82, { roughness: 0.7, metalness: 0.4 }), bowl = std(0xcfc6aa);
+        for (const [jx, jy, jz] of [[fx + 0.1, 0.52, fz - 0.2], [fx + 0.05, 0.97, fz + 0.15], [fx + 0.12, 1.42, fz - 0.1]]) {
+            const c = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 10), jar);
+            c.position.set(jx, jy + 0.08, jz);
+            G.add(c);
+        }
+        const t2 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 12), tin);
+        t2.position.set(fx + 0.05, 0.55, fz + 0.2);
+        G.add(t2);
+        const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 0.07, 12), bowl);
+        b2.position.set(fx + 0.08, 1.0, fz - 0.15);
+        G.add(b2);
+        // the door (hinged on the north edge, opens into the room)
+        const pivot = new THREE.Group();
+        pivot.position.set(fx - D / 2, 0, fz - W / 2);
+        G.add(pivot);
+        const dm = box(outer, 0.06, H - 0.05, W, 0, 0.02, W / 2, pivot);
+        box(std(0x2a3a3c), 0.04, 0.45, 0.03, -0.04, 1.0, W - 0.1, pivot);
+        const h = registerDoor(pivot, 0, -1.9, false, "room");
+        dm.userData.getPrompt = () => "Press E - " + (h.isOpen ? "Close" : "Open") + " the fridge";
+        dm.userData.interact = () => { h.toggle(); if (h.isOpen) inventory.say("It smells of old food. Nothing here is worth keeping.", 3); };
+        interaction.add(dm);
+    }
+
+    // ---- hiding place 1: under the heavy centre table ----
+    hideSpot(R, {
+        x: 15.0, z: 19.9, w: 1.8, h: 0.85, d: 1.0, camY: 0.3,
+        label: "under the table",
+        exits: [[15.0, 21.1], [15.0, 18.7], [13.4, 19.9], [16.6, 19.9]]
+    });
+
+    // ---- hiding place 2: a tall cupboard in the north-east corner ----
+    {
+        const cx = 16.5, cz = 17.95;
+        const wood = std(0x5a432e), dark = std(0x3a2a1c);
+        R.box(wood, 1.0, 1.9, 0.7, cx, 0, cz);
+        R.box(dark, 0.46, 1.7, 0.03, cx - 0.25, 0.1, cz + 0.36);
+        R.box(dark, 0.46, 1.7, 0.03, cx + 0.25, 0.1, cz + 0.36);
+        for (const dx of [-0.05, 0.05]) R.box(std(0x9a7a3a, { metalness: 0.6 }), 0.025, 0.12, 0.03, cx + dx, 0.95, cz + 0.39);
+        hideSpot(R, {
+            x: cx, z: cz + 0.1, w: 1.1, h: 1.95, d: 0.9, camY: 1.35,
+            label: "inside the cupboard",
+            exits: [[cx, cz + 1.3], [cx - 0.8, cz + 1.2], [cx + 0.8, cz + 1.2]]
+        });
+    }
+}
+
+
+// ======================================================
+// OUTSIDE THE GATE  -  kept simple and neglected: a few old hats, scattered garbage,
+// dry leaves, broken containers and small abandoned things along the dirt road.
+// (visual only, nothing blocks the road)
+// ======================================================
+// a small broken house: low stone walls with a jagged top, a doorway, a half-fallen roof and rubble
+function smallRuin(R, rng, x, z, ry) {
+    const e = E();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3e3026, roughness: 1 });
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = ry;
+    R.group.add(g);
+    const add = (mat, w, h, d, px, py, pz, rz) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(px, py + h / 2, pz);
+        if (rz) m.rotation.z = rz;
+        g.add(m);
+    };
+    add(e.stone, 3.0, 0.12, 2.6, 0, 0, 0);                           // floor slab
+    add(e.stone, 3.0, 1.9, 0.22, 0, 0.12, -1.3);                     // back wall
+    add(e.stone, 0.22, 1.5, 2.6, -1.5, 0.12, 0);                     // left wall
+    add(e.stone, 0.22, 0.8, 2.6, 1.5, 0.12, 0);                      // right wall (mostly fallen)
+    add(e.stone, 1.0, 1.2, 0.22, -1.0, 0.12, 1.3);                   // front wall left of the doorway
+    add(e.stone, 0.8, 0.5, 0.22, 1.1, 0.12, 1.3);                    // front wall right: broken low
+    for (let i = 0; i < 4; i++) add(e.stone, 0.3 + rng() * 0.25, 0.25 + rng() * 0.3, 0.22, -1.3 + i * 0.85, 1.95, -1.3);   // jagged top
+    add(wood, 1.7, 0.08, 1.4, -0.6, 1.55, -0.6, 0.35);               // a roof board still hanging
+    add(wood, 1.4, 0.08, 1.1, 0.5, 0.4, 0.3, -0.2);                  // another one fallen inside
+    for (let i = 0; i < 6; i++) add(e.stone, 0.18 + rng() * 0.2, 0.14 + rng() * 0.12, 0.2, -1.2 + rng() * 2.6, 0.12, 1.5 + rng() * 0.8);   // rubble
+    // solid (rotated with the house)
+    const c = Math.cos(ry), s = Math.sin(ry);
+    const wp = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+    const [bx, bz] = wp(0, 0);
+    R.collider(3.2, 1.6, 2.8, bx, 0, bz);
+}
+
+
+function buildOutsideGate(R, rng) {
+
+    const e = E();
+
+    const std = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 1 }, extra || {}));
+
+    const hatM = std(0x9a8450), hat2 = std(0x5a4a3a), paper = std(0xcfc8b0), can = std(0x8a8a88, { metalness: 0.6, roughness: 0.5 });
+
+    const bottle = std(0x6a9a8a, { transparent: true, opacity: 0.7 }), bag = std(0x3a3a3a), leafA = std(0x6a4a24), leafB = std(0x8a6a30), leafC = std(0x4a3a20);
+
+    const rr = (a, b) => a + rng() * (b - a);
+
+    // old hats (a round straw one, a cloth cap, a broken brim)
+for (const [hx, hz, c] of [[31.5, 3.4, hatM], [40, -3.6, hat2], [47, 4.2, hatM]]) {
+        R.cyl(c, 0.5, 0.03, hx, 0, hz, { ry: rng() * 6 });
+        R.cyl(c, 0.26, 0.14, hx, 0.03, hz);
+    }
+    // (v23) a few small broken houses stand further out
+    smallRuin(R, rng, 36, -11, 0.2);
+    smallRuin(R, rng, 43, 12, -0.3);
+    smallRuin(R, rng, 51, -9, 0.1);
+
+    // scattered garbage: crumpled paper, cans, bottles, torn bags
+    for (let i = 0; i < 8; i++) {
+
+        const gx = rr(28.5, 52), gz = rr(-4.5, 4.5);
+
+        const k = Math.floor(rng() * 4);
+
+        if (k === 0) R.box(paper, 0.16, 0.1, 0.14, gx, 0, gz, { ry: rng() * 6, rz: rng() - 0.5 });
+        else if (k === 1) R.cyl(can, 0.07, 0.11, gx, 0, gz, { rz: Math.PI / 2, ry: rng() * 6 });
+        else if (k === 2) R.cyl(bottle, 0.07, 0.24, gx, 0, gz, { rz: 1.4 + rng() * 0.3, ry: rng() * 6 });
+        else R.box(bag, 0.4, 0.02, 0.3, gx, 0, gz, { ry: rng() * 6 });
+    }
+
+    // broken containers: a split bucket, a cracked clay pot, a smashed crate
+    R.cyl(std(0x4a6a8a, { metalness: 0.4, roughness: 0.7 }), 0.34, 0.28, 33, 0, -3.8, { rz: 1.2 });
+
+    R.sph(std(0x9a5a3a), 0.4, 42, 0.16, 3.9);
+
+    R.box(e.wood, 0.5, 0.06, 0.36, 41.4, 0, 4.1, { ry: 0.5 });
+
+    R.box(e.wood, 0.46, 0.06, 0.3, 41.9, 0.05, 4.4, { ry: -0.6, rz: 0.2 });
+
+    // small abandoned things: one chappal, an old umbrella, a bicycle wheel
+    R.box(std(0x2a5a8a), 0.1, 0.03, 0.26, 36, 0, 2.4, { ry: 0.5 });
+
+    R.cyl(std(0x2a2a30), 0.7, 0.05, 48, 0.1, -3.4, { rz: 0.3 });
+
+    R.box(std(0x2a2a30), 0.02, 0.9, 0.02, 48.4, 0, -3.4, { rz: 1.3 });
+
+    R.cyl(can, 0.6, 0.03, 44.5, 0.3, -4.6, { rx: Math.PI / 2, rz: 0.5 });
+
+    // dry leaves lying everywhere along the road
+    for (let i = 0; i < 28; i++) {
+
+        R.box([leafA, leafB, leafC][i % 3], 0.1 + rng() * 0.08, 0.01, 0.08 + rng() * 0.05, rr(28.5, 55), 0.012, rr(-6, 6), { ry: rng() * 6 });
+    }
+}
+
+// ======================================================
+// THE GRAVEYARD'S DETAILS  -  the warden's abandoned cross (leaning, rotted, with a rusty shovel
+// nearby), broken and fallen stones, cracked slabs, dead bushes, a jar of dead flowers, dry leaves.
+// Nothing here is collectible; it is only atmosphere and a quiet clue.
+// ======================================================
+function graveyardDetails(R, rng) {
+
+    const e = E();
+
+    const std = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 1 }, extra || {}));
+
+    const rotted = std(0x3a2c20), soil = std(0x3a3026), grey = std(0x77756c), dry = std(0x4a3d2a), dry2 = std(0x5a4a30);
+
+    const rr = (a, b) => a + rng() * (b - a);
+
+    // keep clear of the hidden entrance (x -23..-20.4, z -9..-3.4) and of the fence
+    const clear = (x, z) => !(x > -23.3 && x < -20.3 && z > -9.2 && z < -3.2);
+
+    // ---- the abandoned cross: the warden's, a little apart from the other graves ----
+    const cx = -22.4, cz = 5.2;
+
+    R.box(soil, 1.0, 0.16, 1.9, cx, 0, cz + 0.1);                                   // a low old mound
+
+    R.box(rotted, 0.1, 1.5, 0.08, cx, 0.05, cz - 0.7, { rz: 0.13 });                  // leaning post
+
+    R.box(rotted, 0.7, 0.1, 0.08, cx + 0.08, 1.05, cz - 0.7, { rz: 0.1 });            // slanted cross-arm
+
+    R.box(rotted, 0.1, 0.5, 0.08, cx - 0.4, 0.0, cz - 0.1, { rz: 1.2 });              // a piece that fell off
+
+    // a rusty shovel leaning against it
+    R.box(rotted, 0.04, 1.25, 0.04, cx + 0.9, 0.0, cz - 0.4, { rz: -0.25 });
+
+    R.box(std(0x5a3a26, { metalness: 0.5, roughness: 0.8 }), 0.2, 0.3, 0.03, cx + 1.18, 0.0, cz - 0.4, { rz: -0.25 });
+
+    // ---- broken and fallen stones ----
+for (let i = 0; i < 0; i++) {   // (v24) no fallen stones: neat and structured
+        const x = rr(-24.0, -17.8), z = rr(-16, 6.2);
+
+        if (!clear(x, z)) continue;
+
+        const k = i % 3;
+
+        if (k === 0) R.box(grey, 0.5, 0.35 + rng() * 0.2, 0.14, x, 0, z, { ry: rng() * 6, rz: (rng() - 0.5) * 0.5 });          // a broken stub
+        else if (k === 1) R.box(grey, 0.85, 0.08, 0.5, x, 0.0, z, { ry: rng() * 6 });                                           // a cracked slab
+        else R.box(grey, 0.14, 0.7, 0.14, x, 0.0, z, { ry: rng() * 6, rz: 1.4 + (rng() - 0.5) * 0.3 });                          // a fallen stone cross piece
+    }
+
+    // ---- dead bushes and dry grass ----
+for (let i = 0; i < 0; i++) {   // (v24) no dead bushes scattered about
+        const x = rr(-24.2, -17.6), z = rr(-16.5, 6.4);
+
+        if (!clear(x, z)) continue;
+
+        for (let s = 0; s < 6; s++) {
+
+            R.box(s % 2 ? dry : dry2, 0.018, 0.4 + rng() * 0.5, 0.018, x + (rng() - 0.5) * 0.3, 0, z + (rng() - 0.5) * 0.3, { rz: (rng() - 0.5) * 0.9, rx: (rng() - 0.5) * 0.9 });
+        }
+    }
+
+    // ---- a jar of dead flowers on one grave ----
+    R.cyl(std(0x8a9a8a, { transparent: true, opacity: 0.6 }), 0.1, 0.18, -20.9, 0, -2.7);
+
+    for (let s = 0; s < 4; s++) R.box(dry, 0.012, 0.25, 0.012, -20.9 + (s - 1.5) * 0.02, 0.18, -2.7, { rz: (s - 1.5) * 0.25 });
+
+    // ---- dry leaves across the ground ----
+for (let i = 0; i < 0; i++) {   // (v24) no leaves scattered about
+        const x = rr(-24.2, -17.5), z = rr(-16.5, 6.5);
+
+        if (!clear(x, z)) continue;
+
+        R.box(i % 2 ? dry : dry2, 0.1 + rng() * 0.07, 0.01, 0.08 + rng() * 0.05, x, 0.012, z, { ry: rng() * 6 });
+    }
+}
+
 function buildGraveyard(R, rng) {
 
     const e = E();
@@ -2389,13 +2890,13 @@ function buildGraveyard(R, rng) {
 
             R.box(e.blackIron, len, 0.05, 0.05, mid, 0.8, fixed);
 
-            R.collider(len + 0.3, 6.0, 0.5, mid, 0, fixed);
+            R.collider(len + 0.2, 2.2, 0.3, mid, 0, fixed);
         }
         else {
 
             R.box(e.blackIron, 0.05, 0.05, len, fixed, 0.8, mid);
 
-            R.collider(0.5, 6.0, len + 0.3, fixed, 0, mid);
+            R.collider(0.3, 2.2, len + 0.2, fixed, 0, mid);
         }
     };
 
@@ -2458,8 +2959,11 @@ function buildGraveyard(R, rng) {
     R._m(U.box, e.stone, 0.55, 0.55, 1.5, -24.1, 0.28, WG[1] + 0.6, { ry: 0.5 });
     R._m(U.box, e.rust, 1.4, 0.05, 1.5, -25.0, 0.06, (WG[0] + WG[1]) / 2, { ry: 0.3 });
 
-    // the crypt hatch: the way down to Ramu's room (sealed until the puzzles are solved)
-    addCrypt(R);
+    // the hidden stone door and the stairs down to Ramu's room: NOT THERE until chapter 3 is done
+    addGraveEntrance(R, groundCover);
+
+    // old, neglected, mysterious: the abandoned cross, broken stones, dead plants
+    graveyardDetails(R, rng);
 
     // graves
     let k = 0;
@@ -2467,9 +2971,12 @@ function buildGraveyard(R, rng) {
     for (let row = 0; row < 5; row++) {
         for (let col = 0; col < 3; col++) {
 
+            // keep the spot of the hidden entrance free
+            if (col === 1 && row === 2) { k++; continue; }
+
             gravestone(
-                R, -23.2 + col * 2.3 + (rng() - 0.5) * 0.4,
-                -15 + row * 4.2 + (rng() - 0.5) * 0.5,
+                R, -23.2 + col * 2.3 + (rng() - 0.5) * 0.06,   // (v23) tidy rows
+                -15 + row * 4.2 + (rng() - 0.5) * 0.06,
                 rng, (k++ % 3) === 0
             );
         }
@@ -2492,7 +2999,7 @@ function buildGrass(R, rng) {
     const e = E();
 
     // tufts of dead grass, away from the road and the porch
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < 1250; i++) {
 
         const x = -26 + rng() * 52;
         const z = -26 + rng() * 52;
@@ -2500,8 +3007,10 @@ function buildGrass(R, rng) {
         // keep the path to the door and the building clear
         if (Math.abs(x) < 15.8 && Math.abs(z) < 15.8) continue;
 
-        if (x > 15 && Math.abs(z) < 2.4) continue;
-
+if (x > 15 && Math.abs(z) < 2.4) continue;
+        // (v24) no grass inside the kitchen, and the graveyard stays neat (no tall grass between the graves)
+        if (x > 10.3 && x < 18.7 && z > 16.8 && z < 23.2) continue;
+        if (x > -26 && x < -16.5 && z > -18 && z < 8 && rng() < 0.85) continue;
         const s = 0.5 + rng() * 0.7;
 
         const yaw = rng() * 3;
@@ -2530,13 +3039,9 @@ function buildForest(R, rng) {
     }
 
     // stumps and a fallen log or two in the yard
-    for (const [sx, sz] of [[-12, -14], [9, 16], [-4, 18], [19, -17]]) {
-        stump(R, sx, sz, rng);
-    }
+// (v24: the stumps - half trunks with a flat disc on top - are removed)
 
-    fallenLog(R, -13, 21, rng);   // (moved: the back stairs stand at -20.5 / 12)
-
-    fallenLog(R, 7, -21, rng);
+    // (v23: the fallen logs lying on the grass inside the gate are removed)
 
     // forest outside the wall - a dense ring, with the road kept open
     let placed = 0;
@@ -2634,6 +3139,11 @@ buildPorch(R, rng);
 
     buildProps(R, rng);
 
+    buildKitchen(R, rng);
+    buildKitchenExtras(R, scene, collisionSystem, interaction);
+
+    buildOutsideGate(R, rng);
+
     buildGraveyard(R, rng);
 
     R.finish();
@@ -2662,126 +3172,114 @@ buildPorch(R, rng);
 
 
 // ======================================================
-// THE GATE TRAP  -  a short cinematic when you walk in (replaces the old "it just closes")
-//   0.0 s  the air goes cold: a red vignette creeps in, the camera slowly pushes in, a whisper + a bell
-//   1.4 s  the rusty gate starts to swing shut by itself, creaking, the chain rattles
-//   3.0 s  it SLAMS: camera shake, white-red flash, the heartbeat
-//   4.0 s  Ramu is watching: the "locked in" pages
+// THE GATE SHUTS  -  you step through and the gate closes behind you in under a second.
+//
+//   0.00 s  a low iron groan; both leaves start to swing shut, getting faster and faster
+//   0.62 s  they SLAM into each other: loud iron impact, a hard camera kick that fades smoothly,
+//           the leaves bounce back a little and settle with a damped wobble
+//   0.55 s  the chain drops from above, links unfolding, and swings round the bars; the padlock
+//           swings and clinks as it hangs still
+//   1.9 s   the "locked in" pages: you are trapped, Ramu's puzzles are the only way out
 // ======================================================
-function gateCinematic(p, handles) {
+function gateCinematic(p, handles, leaves) {
 
-    let fx = document.getElementById("hh-gate-fx");
+    const dirOf = (hd) => (hd.open >= hd.closed ? 1 : -1);
 
-    if (!fx) {
+    const T_SHUT = 0.62;
 
-        fx = document.createElement("div");
+    const t0 = performance.now();
 
-        fx.id = "hh-gate-fx";
+    const chain = leaves.chainG, lock = leaves.lockG;
 
-        fx.style.cssText = "position:fixed;inset:0;z-index:55;pointer-events:none;opacity:0;transition:opacity 1.6s ease;" +
-            "background:radial-gradient(ellipse at center,rgba(0,0,0,0) 38%,rgba(70,0,0,.55) 78%,rgba(0,0,0,.88) 100%)";
+    handles.forEach((hd, i) => {
 
-        document.body.appendChild(fx);
-    }
+        hd.silent = true;
 
-    const cam = p && p.camera;
+        hd.speed = 0;                     // we move the leaves ourselves for this scene
 
-    const fov0 = cam ? cam.fov : 70;
+        hd.setOpen(false);
 
-    let t0 = performance.now(), shake = 0, last = { y: 0, p: 0 }, done = false, slammed = false, closed = false;
+        hd.silent = false;
 
-    // slow push-in and the shake, every frame
+        hd._a0 = hd.pivot.rotation.y;
+    });
+
+    if (chain) { chain.position.y = 0.7; chain.scale.set(1, 1, 0.25); chain.rotation.x = 0; }
+
+    let slam = false, rattle1 = false, rattle2 = false, storyDone = false;
+
+    audio.play("creak_2", { vol: 0.95, send: 0.5 });
+
+    setTimeout(() => audio.play("creak_3", { vol: 0.8, send: 0.5 }), 330);
+
+    if (p) p.shakeAmt = Math.max(p.shakeAmt || 0, 0.12);
+
     const tick = () => {
-
-        if (done) return;
 
         const t = (performance.now() - t0) / 1000;
 
-        if (cam) {
+        handles.forEach((hd, i) => {
 
-            const push = Math.min(1, t / 3.0) * 7;
+            const dir = dirOf(hd);
 
-            cam.fov = fov0 - push + (t > 3.0 ? Math.max(0, 1 - (t - 3.0) / 1.0) * 0 : 0);
+            const delay = i ? 0.05 : 0;                 // the second leaf is a hair late: real iron is never even
 
-            if (t > 3.0) cam.fov = fov0 - 7 + Math.min(7, (t - 3.0) * 7);
+            const k = Math.min(1, Math.max(0, (t - delay) / (T_SHUT - delay)));
 
-            cam.updateProjectionMatrix();
+            let a = hd._a0 * (1 - Math.pow(k, 2.4));    // slow at first, then faster and faster
+
+            if (t > T_SHUT) {
+
+                const u = t - T_SHUT;
+
+                a = dir * 0.13 * Math.exp(-u * 6.5) * Math.abs(Math.sin(u * 21));     // bounce and settle
+            }
+
+            hd.pivot.rotation.y = hd.closed + a;
+        });
+
+        // the chain drops from above while the leaves are closing, then swings
+        if (chain) {
+
+            const kc = Math.min(1, Math.max(0, (t - 0.45) / 0.35));
+
+            chain.position.y = 0.7 * (1 - kc * kc);
+
+            chain.scale.z = 0.25 + 0.75 * kc;
+
+            if (t > 0.8) chain.rotation.x = Math.sin((t - 0.8) * 11) * 0.09 * Math.exp(-(t - 0.8) * 2.6);
         }
 
-        if (p && p.pitch !== undefined) {
+        if (lock && t > 0.8) lock.rotation.z = Math.sin((t - 0.8) * 13) * 0.35 * Math.exp(-(t - 0.8) * 2.2);
 
-            // undo last frame's shake, add this frame's
-            p.yaw -= last.y; p.pitch -= last.p;
+        if (!slam && t >= T_SHUT) {
 
-            last.y = (Math.random() - 0.5) * shake * 0.05; last.p = (Math.random() - 0.5) * shake * 0.04;
+            slam = true;
 
-            p.yaw += last.y; p.pitch += last.p;
+            audio.play("slam", { vol: 1.5, send: 0.3, ui: true });
 
-            shake *= 0.93;
+            audio.lockHit(3);
+
+            setTimeout(() => audio.play("thud", { vol: 1.0, send: 0.4 }), 90);
+
+            if (p) p.shakeAmt = 1;                      // strong, smooth, fades by itself
         }
 
-        requestAnimationFrame(tick);
+        if (!rattle1 && t >= 0.85) { rattle1 = true; audio.lockHit(1); }
+
+        if (!rattle2 && t >= 1.15) { rattle2 = true; audio.lockHit(2); }
+
+        if (t < 1.9) { requestAnimationFrame(tick); return; }
+
+        // finished: the leaves are exactly shut again and behave like ordinary gate leaves
+        handles.forEach((hd) => { hd.pivot.rotation.y = hd.closed; hd.speed = 2.6; });
+
+        if (chain) { chain.position.y = 0; chain.scale.set(1, 1, 1); chain.rotation.x = 0; }
+
+        if (lock) lock.rotation.z = 0;
+
+        if (!storyDone) { storyDone = true; story.lockedIn(); }
     };
 
     requestAnimationFrame(tick);
-
-    // 0.0 s: cold air
-    fx.style.opacity = "1";
-
-    audio.play("roam2", { vol: 0.55, send: 0.6 });
-
-    setTimeout(() => audio.play("bell", { vol: 0.35, send: 0.7, ui: true }), 500);
-
-    // 1.4 s: the gate swings shut by itself
-    setTimeout(() => {
-
-        audio.play("creak_2", { vol: 1.0, send: 0.5 });
-
-        handles.forEach((hd) => hd.setOpen(false));
-
-        closed = true;
-
-    }, 1400);
-
-    setTimeout(() => audio.play("creak_3", { vol: 0.8, send: 0.5 }), 2100);
-
-    // 3.0 s: it slams
-    setTimeout(() => {
-
-        slammed = true;
-
-        shake = 1;
-
-        audio.play("slam", { vol: 1.3, send: 0.3, ui: true });
-
-        audio.lockHit(3);
-
-        audio.play("heartbeat", { vol: 0.8, ui: true });
-
-        fx.style.transition = "opacity .08s";
-
-        fx.style.background = "rgba(255,230,220,.55)";
-
-        setTimeout(() => {
-
-            fx.style.transition = "opacity 1.2s ease";
-
-            fx.style.background = "radial-gradient(ellipse at center,rgba(0,0,0,0) 38%,rgba(70,0,0,.55) 78%,rgba(0,0,0,.88) 100%)";
-
-        }, 140);
-
-    }, 3000);
-
-    // 4.0 s: Ramu is watching
-    setTimeout(() => {
-
-        done = true;
-
-        if (cam) { cam.fov = fov0; cam.updateProjectionMatrix(); }
-
-        fx.style.opacity = "0";
-
-        story.lockedIn();
-
-    }, 4100);
 }

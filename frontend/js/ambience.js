@@ -12,7 +12,7 @@ const loops = { wind: null, whisper_loop: null };
 
 const want = { wind: 0, whisper_loop: 0 };
 
-const LEVEL = { wind: 0.5, whisper_loop: 0.35 };
+const LEVEL = { wind: 0.08, whisper_loop: 0.35 };   // (v23) the terrace air sound is kept very low
 
 function ensure(name) {
 

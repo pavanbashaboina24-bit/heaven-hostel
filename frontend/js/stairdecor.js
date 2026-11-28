@@ -236,15 +236,6 @@ function flight(R, side, base, rng) {
         );
     }
 
-    // skulls and bones left on the steps
-    skull(R, cx - 1.0, STEP_TOP(base, 8), STEP_Z(8), 0, base === 4);
-
-    skull(R, cx + 0.9, STEP_TOP(base, 14), STEP_Z(14), 0, false);
-
-    R.box(mats().bone, 0.5, 0.05, 0.07, cx + 0.2, STEP_TOP(base, 5) + 0.02, STEP_Z(5), { ry: 0.5 });
-
-    R.box(mats().bone, 0.5, 0.05, 0.07, cx + 0.2, STEP_TOP(base, 5) + 0.02, STEP_Z(5), { ry: -0.5 });
-
     // cobwebs in the corners and a big spider
     placeWeb(R, x0 - lean * 0.02, STEP_TOP(base, 18) + 2.3, -3.2, 1.6, wallRy);
 

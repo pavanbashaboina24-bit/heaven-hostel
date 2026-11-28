@@ -28,7 +28,10 @@ import {
 
 import { buildExterior, getFacadeMaterial } from "./exterior.js";
 import { buildYardPuzzle, lockMainDoor } from "./yard.js";
-import { addSacredThreads } from "./ritualdoor.js";
+import { addChainLock } from "./sealeddoor.js";
+import { inventory } from "./inventory.js";
+import { audio } from "./audio.js";
+import { locks } from "./locks.js";
 
 import { decorateStairs } from "./stairdecor.js";
 
@@ -1375,9 +1378,11 @@ function createDoor(
     door.userData.roomNumber =
         roomNumber;
 
+    const lockKey = roomNumber === "101" ? "key101" : roomNumber === "104" ? "key104" : null;
+
     door.userData.getPrompt = () =>
         door.userData.isLocked
-            ? labelText + " is locked"
+            ? (lockKey && inventory.has(lockKey) ? "Press E - Unlock " + labelText : labelText + " is locked")
             : "Press E - " +
               (handle.isOpen ? "Close " : "Open ") +
               labelText;
@@ -1396,8 +1401,14 @@ function createDoor(
 
     addDoorPrints(door, 1.4, 0.15, 2, true);
 
-    // the doors that start locked are tied shut with sacred threads
-    if (door.userData.isLocked) addSacredThreads(door);
+    // the doors that start locked are shut with a rusty chain and padlock
+    if (door.userData.isLocked) {
+
+        addChainLock(door);
+
+        // saved game / new game: open for good once its key was used
+        locks.register(() => { door.userData.isLocked = !inventory.flag("unlocked_" + roomNumber); });
+    }
 
 
     // ==================================================
@@ -1415,11 +1426,29 @@ function createDoor(
                 door.userData.isLocked
             ) {
 
-                console.log(
-                    "Room " +
-                    roomNumber +
-                    " is locked."
-                );
+                // the key lies somewhere on the terrace (gen.js tells where)
+                if (lockKey && inventory.has(lockKey)) {
+
+                    inventory.remove(lockKey);
+
+                    inventory.setFlag("unlocked_" + roomNumber);
+
+                    door.userData.isLocked = false;
+
+                    audio.keyUnlock();
+
+                    inventory.say("The rusty padlock gives way. Room " + roomNumber + " is open.", 3.5);
+
+                    handle.toggle();
+
+                    door.userData.isOpen = handle.isOpen;
+
+                    return;
+                }
+
+                audio.doorLocked();
+
+                inventory.say("Room " + roomNumber + " is locked with a rusty chain and padlock. Its key must be hidden somewhere.", 3.5);
 
                 return;
             }

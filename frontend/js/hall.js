@@ -12,7 +12,6 @@ import { addReadable, inventory } from "./inventory.js";
 import { locks } from "./locks.js";
 import { addStation } from "./puzzles.js";
 import { addBookcase, addRatHole } from "./secrets.js";
-import { addSecretDoor } from "./mystery.js";
 import { RECEPTION_NOTE } from "./clues.js";
 
 import { BOOKS } from "./lore.js";
@@ -55,7 +54,7 @@ function H() {
         }),
 
         plate: new THREE.MeshStandardMaterial({
-            color: 0xb8bcc0, roughness: 0.4, metalness: 0.6
+            color: 0xd9d1ba, roughness: 0.95, metalness: 0.0   // (v23: plain dull plates, nothing shiny)
         }),
 
         tvBody: new THREE.MeshStandardMaterial({
@@ -231,7 +230,7 @@ function table(R, x, z, sx, sz, opts) {
     R.collider(sx, 0.8, sz, x, 0, z);
 
     // long tables: hide under them (carrom table is too small)
-    if (sx >= 1.8) {
+if (sx >= 1.3) {   // (v23) more tables can be hidden under
 
         hideSpot(R, {
             x, z, w: sx + 0.1, h: 0.85, d: sz + 0.1, camY: 0.3,
@@ -538,10 +537,8 @@ function bookshelf(R, x, z, ry, rng) {
 
             g.add(mesh);
 
-            addReadable(R.interaction, g, {
-                id: "book_" + tag + "_" + k, title: t.title, text: t.text,
-                kind: "book", mesh, x: px, y: plank + 0.17, z: 0.12, size: 0.38
-            });
+            // (the books on the shelves are decoration: not collectible, no prompt)
+            void t; void mesh;
         }
     }
 }
@@ -787,7 +784,7 @@ export function furnishHall(
 
         addRatHole(R);
 
-        // (the way to Ramu's room is now the crypt hatch in the graveyard: see addCrypt in mystery.js)
+        // (the way to Ramu's room is the stone door and stairs in the graveyard: see addGraveEntrance in mystery.js)
     }
 
     R.finish();
@@ -835,11 +832,8 @@ export function furnishEntrance(
         { ry: 0.2, keep: true }
     );
 
-    addReadable(interaction, R.group, {
-        id: "book_register", title: "Guest register", kind: "book",
-        text: "HEAVEN HOSTEL - GUEST REGISTER\n\nLast entries:\n\n  Anvesh + 3 friends ........ one night\n  Ramu K. (Kothapalli) ...... until further notice\n  (a name rubbed out) ...... one night\n  (a name rubbed out) ...... one night\n\nIn the 'checked out' column every line is blank.\nIn the 'remarks' column someone has written, again and again:\n\"They always say one night.\"",
-        mesh: register, x: 13.8, y: 1.08, z: -2.9, size: 0.5
-    });
+    // (the guest register is decoration: not collectible, no prompt)
+    void register;
 
     // the warden's torn page on the desk (puzzle 1)
     const wnote = R._m(
@@ -938,7 +932,7 @@ export function furnishEntrance(
         );
     }
 
-    R.decal(m.blood, 1.5, 1.5, 13.2, 0.6, rng() * 6);
+    R.decal(m.bloodStory, 1.5, 1.5, 13.2, 0.6, rng() * 6);
 
     // webs and spiders
     placeWeb(R, 12.0, 3.4, 3.7, 1.4, Math.PI);

@@ -2,7 +2,7 @@ import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
 import {
-    M, U, newBuilder, bulb, plateTex, getPlayer, doll, canvasTexture
+    M, U, newBuilder, bulb, plateTex, getPlayer, doll, canvasTexture, placeWeb
 } from "./haunted.js";
 
 import { addStation } from "./puzzles.js";
@@ -29,8 +29,8 @@ import { story } from "./story.js";
 //   - key opens the padlock, E opens the lid, E climbs down
 //   - the trapdoor SLAMS SHUT behind you; a ladder climbs back up
 //   - the lid closes again after you leave
-//   - down there: bones, a cage, chains, a ritual circle,
-//     a doll facing the wall, and an old diary
+//   - down there: an old abandoned storage room (shelves, crates, broken
+//     furniture, tools, buckets, cobwebs) and an old diary
 //   - THE 10th PUZZLE lives here: Ramu's little tin box (south-west corner).
 //     Its 4-digit code = the chalk strokes on the 4 walls (north, east, south,
 //     west). The note that explains it lies in a random room of the hostel.
@@ -335,30 +335,65 @@ function buildRoom(scene, collisionSystem, interaction) {
         x0: X0, x1: X1, z0: Z0, z1: Z1, y: FLOOR
     });
 
-    // ---- shelves with jars (west wall) ----
+    // ======================================================
+    // AN OLD ABANDONED STORAGE ROOM
+    //   Everything stands on a tidy grid along the walls, so the middle of the room
+    //   (around the ladder) stays free for the player and the ghost to walk.
+    //   local x: -2.7 .. 2.7   local z: -3.1 .. 3.1   ladder at (0, -0.5)
+    // ======================================================
+    const rust = new THREE.MeshStandardMaterial({ color: 0x5b3a2a, roughness: 0.85, metalness: 0.5 });
+    const galv = new THREE.MeshStandardMaterial({ color: 0x6b6e6b, roughness: 0.6, metalness: 0.6 });
+    const card = new THREE.MeshStandardMaterial({ color: 0x7a6548, roughness: 1 });
+    const darkWood = new THREE.MeshStandardMaterial({ color: 0x2e2015, roughness: 1 });
+    const sack = new THREE.MeshStandardMaterial({ color: 0x8a7a58, roughness: 1 });
+    const paintCan = new THREE.MeshStandardMaterial({ color: 0x6a3a30, roughness: 0.7, metalness: 0.4 });
+
+    // ---- rusty metal shelves with jars, cans and old tools (west wall) ----
     for (const sz of [-2.0, -0.1]) {
 
-        const sx = -HX + 0.3;
+        const sx = -HX + 0.32;
 
         for (const py of [0.4, 1.0, 1.6]) {
 
-            R.box(wood, 0.5, 0.05, 1.8, sx, py, sz);
+            R.box(rust, 0.5, 0.04, 1.7, sx, py, sz);
         }
 
-        for (const dz of [-0.85, 0.85]) {
+        for (const dz of [-0.83, 0.83]) {
 
-            R.box(wood, 0.5, 2.0, 0.06, sx, 0, sz + dz);
+            for (const dx of [-0.23, 0.23]) {
+
+                R.box(rust, 0.05, 1.9, 0.05, sx + dx, 0, sz + dz);
+            }
         }
 
-        for (let i = 0; i < 5; i++) {
-
-            R.cyl(glass, 0.16, 0.24, sx, 1.05, sz - 0.7 + i * 0.35);
-        }
-
-        R.collider(0.55, 2.0, 1.85, sx, 0, sz);
+        R.collider(0.55, 1.9, 1.75, sx, 0, sz);
     }
 
-    // ---- crates (north-east corner) ----
+    // first shelf: jars on top, paint cans in the middle, a bucket at the bottom
+    for (let i = 0; i < 4; i++) {
+
+        R.cyl(glass, 0.15, 0.22, -HX + 0.32, 1.04, -2.7 + i * 0.4);
+
+        R.cyl(paintCan, 0.17, 0.2, -HX + 0.32, 1.64, -2.7 + i * 0.4);
+    }
+
+    R.cyl(galv, 0.34, 0.3, -HX + 0.32, 0.04, -1.6);
+
+    // second shelf: a hammer, a saw and a coil of rope, dusty containers
+    R.box(darkWood, 0.04, 0.04, 0.32, -HX + 0.32, 0.44, -0.6);
+
+    R.box(rust, 0.14, 0.06, 0.06, -HX + 0.32, 0.5, -0.45);
+
+    R.box(galv, 0.02, 0.1, 0.55, -HX + 0.3, 1.04, 0.2, { rz: 0.1 });
+
+    R.cyl(sack, 0.3, 0.12, -HX + 0.32, 1.64, 0.1);
+
+    for (let i = 0; i < 3; i++) {
+
+        R.box(card, 0.22, 0.2, 0.22, -HX + 0.32, 1.04, -0.65 + i * 0.3, { ry: i * 0.2 });
+    }
+
+    // ---- wooden crates stacked in the north-east corner ----
     R.box(wood, 0.9, 0.8, 0.9, HX - 0.6, 0, -HZ + 0.6);
 
     R.box(wood, 0.8, 0.7, 0.8, HX - 1.6, 0, -HZ + 0.55, { ry: 0.3 });
@@ -369,7 +404,66 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     R.collider(0.85, 0.7, 0.85, HX - 1.6, 0, -HZ + 0.55);
 
-    // ---- table with candles + the diary (south-east) ----
+    // ---- a broken cupboard against the north wall (one door hangs off) ----
+    const kx = -0.9, kz = -HZ + 0.32;
+
+    R.box(darkWood, 0.05, 1.8, 0.5, kx - 0.5, 0, kz);
+
+    R.box(darkWood, 0.05, 1.8, 0.5, kx + 0.5, 0, kz);
+
+    R.box(darkWood, 1.05, 0.05, 0.5, kx, 1.8, kz);
+
+    R.box(darkWood, 1.05, 0.04, 0.46, kx, 0.9, kz);
+
+    R.box(darkWood, 1.0, 1.8, 0.03, kx, 0, kz - 0.23);
+
+    R.box(wood, 0.48, 1.7, 0.03, kx + 0.26, 0.05, kz + 0.25);                   // door still in place
+
+    R.box(wood, 0.48, 1.6, 0.03, kx - 0.55, 0.05, kz + 0.45, { ry: 1.1 });       // door hanging open
+
+    R.collider(1.1, 1.8, 0.55, kx, 0, kz);
+
+    // ---- a wrecked wardrobe against the east wall ----
+    const wx = HX - 0.34, wz = 1.1;
+
+    R.box(darkWood, 0.6, 0.06, 1.2, wx, 0, wz);
+
+    R.box(darkWood, 0.6, 1.9, 0.05, wx, 0, wz - 0.58);
+
+    R.box(darkWood, 0.6, 1.9, 0.05, wx, 0, wz + 0.58);
+
+    R.box(darkWood, 0.04, 1.9, 1.2, wx + 0.28, 0, wz);
+
+    R.box(darkWood, 0.6, 0.05, 1.2, wx, 1.9, wz);
+
+    R.box(wood, 0.03, 1.5, 0.55, wx - 0.3, 0.2, wz + 0.8, { ry: 0.5 });           // door fallen forward
+
+    R.collider(0.65, 1.9, 1.25, wx, 0, wz);
+
+    // ---- damaged chairs (east wall, between the crates and the wardrobe) ----
+    const brokenChair = (x, z, ry) => {
+
+        R.box(wood, 0.42, 0.04, 0.42, x, 0.42, z, { ry, rz: 0.12 });
+
+        R.box(wood, 0.42, 0.5, 0.04, x, 0.46, z - 0.2, { ry, rz: 0.3 });
+
+        for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [0.18, 0.18]]) {
+
+            R.box(wood, 0.04, 0.42, 0.04, x + dx, 0, z + dz, { ry });
+        }
+    };
+
+    brokenChair(HX - 0.45, -0.85, 1.4);
+
+    R.collider(0.5, 0.9, 0.5, HX - 0.45, 0, -0.85);
+
+    R.box(wood, 0.42, 0.04, 0.42, HX - 0.5, 0.2, -1.5, { ry: 0.3, rz: 1.45 });     // one on its side
+
+    R.box(wood, 0.04, 0.45, 0.42, HX - 0.4, 0.05, -1.5, { ry: 0.3 });
+
+    R.collider(0.5, 0.45, 0.5, HX - 0.5, 0, -1.5);
+
+    // ---- table with the old diary (south-east) ----
     const tx = 1.1;
 
     const tz = 2.3;
@@ -386,15 +480,10 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     R.collider(1.5, 0.85, 0.8, tx, 0, tz);
 
-    for (const dx of [-0.5, 0.35]) {
+    // an unlit old lantern and a jar on the table
+    R.cyl(galv, 0.12, 0.2, tx + 0.5, 0.81, tz - 0.15);
 
-        R.cyl(wax, 0.07, 0.2, tx + dx, 0.81, tz - 0.1);
-
-        R._m(U.sph, flame, 0.05, 0.08, 0.05, tx + dx, 1.05, tz - 0.1, { keep: true });
-    }
-
-    // a skull on the table
-    R._m(U.sph, bone, 0.2, 0.22, 0.24, tx + 0.6, 0.93, tz + 0.15, { keep: true });
+    R.cyl(glass, 0.12, 0.16, tx + 0.15, 0.81, tz - 0.2);
 
     const diary = R._m(
         U.box,
@@ -405,179 +494,63 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     addReadablePickup(interaction, R.group, diary, tx - 0.1, 0.9, tz + 0.15);
 
-    // ---- ritual circle on the floor, ringed by candles ----
-    const cx = -0.9;
+    // ---- buckets in the south-east corner ----
+    R.cyl(galv, 0.34, 0.3, HX - 0.3, 0, HZ - 0.3);
 
-    const cz = 1.0;
+    R.cyl(galv, 0.34, 0.3, HX - 0.3, 0, HZ - 0.72);
 
-    R.decal(m.blood, 2.8, 2.8, cx, cz, 0.3);
+    R.cyl(galv, 0.3, 0.26, HX - 0.3, 0.3, HZ - 0.3);
 
-    R.decal(m.blood, 1.6, 1.6, cx + 0.1, cz - 0.1, 2.0);
+    R.collider(0.4, 0.55, 1.0, HX - 0.3, 0, HZ - 0.5);
 
-    for (let i = 0; i < 8; i++) {
+    // ---- cardboard boxes and sacks along the south wall ----
+    R.box(card, 0.6, 0.45, 0.5, -0.9, 0, HZ - 0.4, { ry: 0.08 });
 
-        const a = (i / 8) * Math.PI * 2;
+    R.box(card, 0.5, 0.4, 0.45, -0.9, 0.45, HZ - 0.4, { ry: -0.15 });
 
-        const px = cx + Math.cos(a) * 1.15;
+    R.collider(0.65, 0.9, 0.55, -0.9, 0, HZ - 0.4);
 
-        const pz = cz + Math.sin(a) * 1.15;
+    R.box(sack, 0.5, 0.35, 0.35, -0.2, 0, HZ - 0.3, { ry: 0.2 });
 
-        R.cyl(wax, 0.06, 0.12 + (i % 3) * 0.05, px, 0, pz);
+    R.collider(0.55, 0.35, 0.4, -0.2, 0, HZ - 0.3);
 
-        R._m(U.sph, flame, 0.045, 0.07, 0.045, px, 0.2 + (i % 3) * 0.05, pz, { keep: true });
-    }
+    // a pegboard with old tools (south wall)
+    R.box(wood, 1.0, 0.7, 0.03, -1.0, 1.1, HZ - 0.03);
 
-    // ---- cage with a skeleton (east wall) ----
-    const gx = HX - 0.75;
+    R.box(galv, 0.5, 0.04, 0.02, -1.2, 1.55, HZ - 0.07, { rz: 0.1 });     // saw
 
-    const gz = 0.2;
+    R.box(darkWood, 0.04, 0.3, 0.02, -0.8, 1.25, HZ - 0.07);             // hammer handle
 
-    for (const dx of [-0.65, 0.65]) {
+    R.box(rust, 0.14, 0.06, 0.03, -0.8, 1.55, HZ - 0.07);                 // hammer head
 
-        for (const dz of [-0.9, 0.9]) {
+    R.box(rust, 0.04, 0.35, 0.02, -1.0, 1.15, HZ - 0.07);                 // wrench
 
-            R.box(iron, 0.05, 2.0, 0.05, gx + dx, 0, gz + dz);
-        }
-    }
+    // a broom and a mop leaning in the north-west corner
+    R.box(darkWood, 0.03, 1.5, 0.03, -HX + 0.12, 0, -HZ + 0.12, { rz: 0.12 });
 
-    for (let i = 0; i <= 5; i++) {
+    R.box(darkWood, 0.03, 1.5, 0.03, -HX + 0.22, 0, -HZ + 0.1, { rz: 0.08 });
 
-        const k = -0.9 + i * 0.36;
+    R.box(sack, 0.14, 0.2, 0.08, -HX + 0.25, 0, -HZ + 0.1);
 
-        R.box(iron, 0.03, 2.0, 0.03, gx - 0.65, 0, gz + k);
+    // old planks and a rolled tarp lying on the floor (no collision, you step over them)
+    R.box(wood, 1.1, 0.04, 0.12, 0.9, 0.0, -2.0, { ry: 0.2 });
 
-        R.box(iron, 0.03, 2.0, 0.03, gx + 0.65, 0, gz + k);
-    }
+    R.box(wood, 0.9, 0.04, 0.12, 0.7, 0.04, -1.9, { ry: -0.1 });
 
-    for (let i = 0; i <= 3; i++) {
+    R.box(sack, 0.12, 0.12, 0.9, -1.8, 0.0, -1.0, { ry: 0.6 });
 
-        const k = -0.65 + i * 0.43;
+    // cobwebs in the corners and over the shelves
+    placeWeb(R, -HX + 0.02, 3.2, -HZ + 0.9, 1.6, Math.PI / 2);
 
-        R.box(iron, 0.03, 2.0, 0.03, gx + k, 0, gz - 0.9);
+    placeWeb(R, HX - 0.02, 3.2, -HZ + 1.0, 1.5, -Math.PI / 2);
 
-        R.box(iron, 0.03, 2.0, 0.03, gx + k, 0, gz + 0.9);
-    }
+    placeWeb(R, 0.2, 3.3, -HZ + 0.02, 1.7, 0);
 
-    R.box(iron, 1.35, 0.04, 0.04, gx, 1.0, gz - 0.9);
+    placeWeb(R, 1.5, 3.3, HZ - 0.02, 1.5, Math.PI);
 
-    R.box(iron, 1.35, 0.04, 0.04, gx, 1.0, gz + 0.9);
+    placeWeb(R, -HX + 0.02, 3.2, 1.9, 1.4, Math.PI / 2);
 
-    R.collider(1.4, 2.0, 1.9, gx, 0, gz);
-
-    // the skeleton curled up inside
-    R._m(U.sph, bone, 0.2, 0.22, 0.24, gx - 0.1, 0.32, gz - 0.55, { keep: true });
-
-    R.box(bone, 0.5, 0.08, 0.3, gx, 0.04, gz - 0.2, { ry: 0.3 });
-
-    R.box(bone, 0.5, 0.06, 0.06, gx + 0.1, 0.05, gz + 0.25, { ry: 0.5 });
-
-    R.box(bone, 0.5, 0.06, 0.06, gx - 0.1, 0.05, gz + 0.45, { ry: -0.3 });
-
-    for (let i = 0; i < 4; i++) {
-
-        R.box(bone, 0.22, 0.04, 0.04, gx - 0.15 + i * 0.07, 0.1, gz - 0.2, { ry: 1.57, rz: 0.2 });
-    }
-
-    // ---- an old cot with straps (south-west) ----
-    const bx = -1.55;
-
-    const bz = 2.45;
-
-    R.box(iron, 0.9, 0.08, 1.9, bx, 0.38, bz);
-
-    R.box(cloth, 0.84, 0.1, 1.84, bx, 0.46, bz);
-
-    for (const dz of [-0.6, 0.0, 0.6]) {
-
-        R.box(m.dark, 0.95, 0.03, 0.08, bx, 0.58, bz + dz);
-    }
-
-    for (const dx of [-0.4, 0.4]) {
-
-        for (const dz of [-0.9, 0.9]) {
-
-            R.box(iron, 0.05, 0.4, 0.05, bx + dx, 0, bz + dz);
-        }
-    }
-
-    R.collider(0.95, 0.65, 1.95, bx, 0, bz);
-
-    R.decal(m.blood, 0.9, 0.9, bx + 0.7, bz + 0.2, 1.2);
-
-    // ---- a doll on a stool, facing the wall ----
-    R.box(wood, 0.4, 0.05, 0.4, 0.2, 0.42, 2.8);
-
-    for (const dx of [-0.15, 0.15]) {
-
-        for (const dz of [-0.15, 0.15]) {
-
-            R.box(wood, 0.04, 0.42, 0.04, 0.2 + dx, 0, 2.8 + dz);
-        }
-    }
-
-    doll(R, 0.2, 0.47, 2.8, 0);
-
-    // ---- chains hanging from the ceiling ----
-    for (const [px, pz] of [[-1.6, -1.8], [-1.1, -2.1], [0.9, -1.6]]) {
-
-        for (let i = 0; i < 7; i++) {
-
-            R.box(iron, 0.04, 0.16, 0.025, px, 3.6 - i * 0.2, pz, { ry: i % 2 ? 1.57 : 0 });
-        }
-
-        R.cyl(iron, 0.14, 0.04, px, 2.2, pz);
-    }
-
-    // ---- scattered bones ----
-    for (const [bx2, bz2, ry] of [
-        [-0.2, -1.2, 0.4], [0.5, 0.4, 1.9], [-2.0, 1.5, 0.9], [1.9, -1.0, 2.6]
-    ]) {
-
-        R.box(bone, 0.4, 0.05, 0.06, bx2, 0.03, bz2, { ry });
-
-        R.box(bone, 0.25, 0.05, 0.06, bx2 + 0.12, 0.03, bz2 + 0.1, { ry: ry + 1.2 });
-    }
-
-    // ---- writing on every wall + bloody hand prints ----
-    const note = (text, w, y, x, z, ry) => {
-
-        const tex = plateTex(text);
-
-        if (!tex) return;
-
-        R.pln(
-            new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }),
-            w, 0.8, x, y, z, { ry }
-        );
-    };
-
-    note("HE IS STILL BELOW", 2.4, 2.0, 0.9, -HZ + 0.02, 0);
-
-    note("LET ME OUT", 2.0, 1.9, HX - 0.02, -0.9, -Math.PI / 2);
-
-    note("IT WAS NOT ME", 2.0, 1.8, -HX + 0.02, 2.0, Math.PI / 2);
-
-    note("DON'T LOOK BACK", 2.4, 2.1, -1.0, HZ - 0.02, Math.PI);
-
-    for (let i = 0; i < 6; i++) {
-
-        R.pln(
-            m.hand, 0.32, 0.32, -HX + 0.03, 0.8 + (i % 3) * 0.35, -2.4 + i * 0.5,
-            { ry: Math.PI / 2 }
-        );
-    }
-
-    for (let i = 0; i < 4; i++) {
-
-        R.pln(
-            m.hand, 0.32, 0.32, -2.0 + i * 0.7, 1.1 + (i % 2) * 0.4, -HZ + 0.03,
-            { ry: 0 }
-        );
-    }
-
-    R.decal(m.blood, 1.3, 1.3, 0.6, -1.4, 0.2);
-
-    R.decal(m.blood, 0.9, 0.9, -1.8, -0.4, 2.2);
+    placeWeb(R, HX - 0.02, 2.4, 2.3, 1.2, -Math.PI / 2);
 
     // ---- the ladder hanging from the trapdoor ----
     const lx = HATCH.x - CX;
@@ -791,7 +764,11 @@ function placeKey(scene, interaction) {
 
     const spots = [
         { spot: "stairs", pos: KEY_POS, ry: 0.6 },
-        { spot: "reception", pos: { x: 13.6, y: 1.035, z: -2.2 }, ry: 0.3 }
+        { spot: "reception", pos: { x: 13.6, y: 1.035, z: -2.2 }, ry: 0.3 },
+        // on the seat of the upright chair on the terrace
+        { spot: "terrace", pos: { x: 4.0, y: 12.5, z: 8.0 }, ry: 0.4 },
+        // on top of the terrace room, by the low wall
+        { spot: "roof", pos: { x: -3.3, y: 15.5, z: -8.3 }, ry: 1.0 }
     ];
 
     for (const s of spots) {

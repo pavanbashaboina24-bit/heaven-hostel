@@ -3,7 +3,7 @@
 //   locks.register(fn)   fn() shows / hides the lock meshes
 //   locks.refresh()      called on new game / continue / when a lock changes
 // ======================================================
-export const MAIN_KEY_SPOTS = ["well", "grave", "pot", "mailbox", "crate", "bucket"];
+export const MAIN_KEY_SPOTS = ["well", "grave", "pot", "mailbox", "crate", "bucket", "kitchen"];
 
 export const locks = {
 

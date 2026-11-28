@@ -11,18 +11,22 @@
 // Edit the positions in YARD_SPOTS to move things.
 // ======================================================
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
-import { inventory, addPickup } from "./inventory.js";
+import { inventory, addPickup, addReadable } from "./inventory.js";
+import { theCase, roomName } from "./gen.js";
 import { audio } from "./audio.js";
 import { story } from "./story.js";
 import { locks, MAIN_KEY_SPOTS } from "./locks.js";
 import { events } from "./events.js";
 import { frameHooks } from "./haunted.js";
-import { buildRitualSeal } from "./ritualdoor.js";
+import { buildDoorLock } from "./sealeddoor.js";
 
 export const STONE_POS = { x: 29.4, z: 4.6 };
 
 // ids must match MAIN_KEY_SPOTS in locks.js
 export const YARD_SPOTS = [
+    { id: "kitchen", label: "the kitchen cupboard", x: 12.2, y: 0.6, z: 22.0, sx: 1.9, sy: 1.2, sz: 1.4,
+      none: "Cracked plates, dust and a dead cockroach. Nothing else.",
+      found: "Behind a stack of cracked plates: a heavy iron key." },
     { id: "well",    label: "the old well",   x: -10.0, y: 0.9, z: -19.3, sx: 1.6, sy: 1.4, sz: 1.0,
       none: "Cold air and dark water. Nothing but your own breathing comes back.",
       found: "Tied under the rim of the bucket, on a wet string, hangs a heavy iron key." },
@@ -209,6 +213,46 @@ export function buildYardPuzzle(scene, interaction) {
     // keep the stone gone / back according to the save
     locks.register(() => { rock.visible = !inventory.has("gate_stone") && !inventory.flag("gate_broken"); });
 
+// ---- (v24) the warning paper lying in front of the main door (it names the room where the search begins) ----
+    {
+        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.01, 0.42), new THREE.MeshStandardMaterial({ color: 0xcfc6a8, roughness: 1 }));
+        paper.position.set(17.1, 0.04, 1.0);
+        paper.rotation.y = 0.5;
+        g.add(paper);
+        addReadable(interaction, g, {
+            id: "door_warning", kind: "letter", mesh: paper, x: 17.1, y: 0.2, z: 1.0, size: 0.8,
+            title: "A paper in front of the door",
+            get text() {
+                let r = "Room 204";
+                try { r = roomName(theCase().rooms.ramuNote); } catch (e) { /* default */ }
+                return "DO NOT OPEN THE DOOR.\n\nIf you open it, you will die.\n\nEveryone who went in stayed in. The hostel does not let go.\n\nBut if you must go in, begin in " + r + ". Search it well. You will find something there that leads you on.\n\nPray, and do not trust the quiet.";
+            }
+        });
+    }
+    // ---- (v23) small things you can pick up in the kitchen ----
+    const kitchenItems = [
+        { id: "k_matches", name: "Box of matches", icon: "\uD83D\uDD25", say: "A damp box of matches. Two of them still look dry.",
+          geo: new THREE.BoxGeometry(0.1, 0.03, 0.06), mat: new THREE.MeshStandardMaterial({ color: 0xb89a4a, roughness: 1 }), x: 14.6, y: 0.93, z: 19.6 },
+        { id: "k_knife", name: "Rusty kitchen knife", icon: "\uD83D\uDD2A", say: "A rusty kitchen knife. Not much use against what lives here.",
+          geo: new THREE.BoxGeometry(0.3, 0.015, 0.05), mat: new THREE.MeshStandardMaterial({ color: 0x6a4a3a, roughness: 0.9, metalness: 0.3 }), x: 16.8, y: 0.93, z: 22.0 },
+        { id: "k_cup", name: "Tin cup", icon: "\uD83E\uDD64", say: "A dented tin cup with a name scratched into it: RAMU.",
+          geo: new THREE.CylinderGeometry(0.06, 0.05, 0.1, 10), mat: new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: 0.6, metalness: 0.5 }), x: 15.5, y: 0.97, z: 20.2 }
+    ];
+    for (const it of kitchenItems) {
+        // (v24) things in the kitchen are only picked up for fun: they never go into the bag
+        const m = new THREE.Mesh(it.geo, it.mat);
+        m.position.set(it.x, it.y, it.z);
+        m.rotation.y = 0.5;
+        g.add(m);
+        const t = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.5), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        t.position.set(it.x, it.y + 0.05, it.z);
+        t.visible = false;
+        g.add(t);
+        t.userData.getPrompt = () => (m.visible ? "Press E - Pick up the " + it.name.toLowerCase() : "");
+        t.userData.interact = () => { if (!m.visible) return; m.visible = false; inventory.setFlag("kt_" + it.id); audio.paper(); inventory.say(it.say + " (You leave it behind.)", 3.5); };
+        interaction.add(t);
+        locks.register(() => { m.visible = !inventory.flag("kt_" + it.id); });
+    }
     // ---- the key spots ----
     const clay = new THREE.MeshStandardMaterial({ color: 0x7a3f2a, roughness: 1 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x4b3a28, roughness: 1 });
@@ -284,9 +328,8 @@ export function buildYardPuzzle(scene, interaction) {
 // ------------------------------------------------------
 export function lockMainDoor(door, handle, width) {
 
-    // the ritual-sealed door from the reference picture (ritualdoor.js): painted door, red + yellow
-    // threads in a star, bells, chillies, lemons, bloody bag and a heavy bolt with an old padlock
-    const hasp = buildRitualSeal(door, width);
+    // the locked main door (sealeddoor.js): old wooden door with a heavy bolt and an old padlock
+    const hasp = buildDoorLock(door, width);
 
     // tell the ghost when the front door stands open (he then also patrols the lawn outside it)
     {
@@ -332,7 +375,7 @@ export function lockMainDoor(door, handle, width) {
 
             audio.keyUnlock();
 
-            inventory.say("The heavy lock gives way with a clunk... and the charms fall silent.", 3.5);
+            inventory.say("The heavy lock gives way with a clunk.", 3.5);
 
             locks.refresh();
 

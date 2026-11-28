@@ -32,6 +32,10 @@ export class CollisionSystem {
         // (the Player reads them in getGroundHeight; see spiral.js)
         this.spirals = [];
 
+        // openings in the ground floor (the graveyard stairs go down through one):
+        // { x0, x1, z0, z1, on }  -  while "on" there is no ground floor inside the rectangle
+        this.holes = [];
+
         this._boxCache =
             new Map();
 

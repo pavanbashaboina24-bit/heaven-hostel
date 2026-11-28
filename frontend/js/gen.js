@@ -16,7 +16,7 @@
 //   rat      mess hall rat hole  find the cheese in a room, put it at the rat hole
 //   lever    terrace back wall   find the missing lever handle in a room, fit it, pull
 //   cellar   tin box in the CELLAR  code = the chalk tally marks on the 4 cellar walls (N, E, S, W)
-//   candles  terrace altar       light the 7 candles in the order of the 3 diary pages
+//   candles  owner's room shelf  pull out the 7 registers in the order of the 3 diary pages
 //
 // hint(id) tells where every note / item of a puzzle lies, so the search is
 // easy and the thinking stays simple.
@@ -26,7 +26,7 @@
 
 const KEY = "hh_case";
 
-export const NAMES = ["Suresh", "Kiran", "Vamsi", "Naresh", "Chandu", "Bhanu", "Anil", "Mahesh", "Rajesh", "Praveen", "Teja", "Sandeep", "Harsha", "Manoj"];
+export const NAMES = ["Suresh", "Kiran", "Vamsi", "Naresh", "Chandu", "Bhanu", "Anil", "Mahesh", "Rajesh", "Praveen", "Teja", "Sandeep", "Harsha", "Manoj", "Ganesh", "Prasad", "Venky", "Ravi", "Karthik", "Satish", "Dinesh", "Lokesh"];
 
 // the trunk word: letters come jumbled, you type the word.  [word, what it is about]
 export const WORDS = [
@@ -38,7 +38,21 @@ export const WORDS = [
     ["FRIEND", "the one thing Ramu never found here"],
     ["SORRY", "the word nobody ever said to Ramu"],
     ["LETTER", "what Ramu wrote and never posted"],
-    ["TERRACE", "the only place where his phone had a signal"]
+    ["TERRACE", "the only place where his phone had a signal"],
+    ["HUNGRY", "how Ramu slept most nights after the mess hall closed"],
+    ["WINDOW", "what he sat beside to look at the road home"],
+    ["PROMISE", "what he made to his mother on every call"],
+    ["NOTEBOOK", "where he wrote the things he could not say"],
+    ["STUDENT", "what the whole village called him with pride"],
+    ["SILENCE", "what filled Room 204 after the laughing stopped"],
+    ["LANTERN", "the only light on the terrace at night"],
+    ["BLANKET", "what his mother packed for the cold city nights"],
+    ["CHAPTER", "what he wanted to finish before the exams"],
+    ["MORNING", "the time he waited for on every sleepless night"],
+    ["HOMEWORK", "what he was doing at the desk that night"],
+    ["POSTCARD", "what his mother sent so he would not feel alone"],
+    ["BICYCLE", "how he rode to his village school as a child"],
+    ["JOURNEY", "the long bus ride that brought him to the city"]
 ];
 
 export const BOOK_COLORS = ["RED", "GREEN", "BLUE", "YELLOW", "WHITE", "BLACK"];
@@ -119,8 +133,15 @@ export function makeCase() {
 
     slots.forEach((s, i) => { at[s] = rooms[i]; });
 
+    // the two locked ground-floor rooms are part of the story now:
+    //   Room 101 (a boarder's room): the third diary page + his secret statement
+    //   Room 104 (the warden's store room): the lever handle + the warden's log book
+    // Their keys lie on the terrace (the old cot) and on top of the terrace room (the roof).
+    at.d3 = "f1r1";
+    at.handle = "f1r4";
+
     return {
-        v: 5, laughers, struck, list, code: "204" + K,
+        v: 6, kspot: { k104: rnd(3), k101: rnd(3) }, laughers, struck, list, code: "204" + K,
         word, about, scramble,
         fuse: { sol, first: upSorted.slice(0, 2).sort(), second: upSorted.slice(2) },
         radio: { anna, plus, roots: answer + 3, night: 104 + rnd(4), answer },
@@ -140,7 +161,7 @@ function load() {
 
         const j = JSON.parse(localStorage.getItem(KEY));
 
-        if (j && j.v === 5) return j;
+        if (j && j.v === 6) return j;
     }
     catch (e) { /* none */ }
 
@@ -217,7 +238,7 @@ export function pieceText(key) {
             const i = Number(key[1]);
             if (i === 1) return { title: "Ramu's diary - who laughed first", text: "Week 2.\n\nI wrote the names in the order they joined in, so that I would not forget:\n\n   1st:  " + o[0] + "\n   2nd:  " + o[1] + "\n   3rd:  " + o[2] + "\n\n(the page goes on in another room)" };
             if (i === 2) return { title: "Ramu's diary - it spreads", text: "Week 2, later.\n\nThe next two to join in:\n\n   4th:  " + o[3] + "\n   5th:  " + o[4] + "\n\n(the page goes on in another room)" };
-            return { title: "Ramu's diary - the last to join", text: "Week 3.\n\nThe last two to join in:\n\n   6th:  " + o[5] + "\n   7th:  " + o[6] + "\n\nSeven names. Seven candles.\nThe boys who said sorry are not among them." };
+            return { title: "Ramu's diary - the last to join", text: "Week 3.\n\nThe last two to join in:\n\n   6th:  " + o[5] + "\n   7th:  " + o[6] + "\n\nSeven names. Seven registers.\nThe boys who said sorry are not among them." };
         }
     }
 
@@ -266,7 +287,18 @@ export function papersOf(id) {
     return Object.keys(PAPER_PUZZLE).filter((k) => PAPER_PUZZLE[k] === id).map((k) => c.rooms[k]);
 }
 
-export function whereIs(key) { return roomName(theCase().rooms[key]); }
+export function whereIs(key) {
+
+    const tag = theCase().rooms[key];
+
+    let s = roomName(tag);
+
+    if (tag === "f1r1") s += " (locked - its key is on the roof of the terrace room)";
+
+    else if (tag === "f1r4") s += " (locked - its key is somewhere on the terrace)";
+
+    return s;
+}
 
 // ------------------------------------------------------
 // the hint that leads to each puzzle
@@ -289,11 +321,11 @@ export function hint(id) {
 
         case "rat": return "The rat hole is in the MESS HALL, on the north wall, near the floor. Something the rat likes is lying in " + whereIs("cheese") + ".";
 
-        case "lever": return "The broken lever is on the back wall of the terrace room, left of the altar. The missing handle is lying in " + whereIs("handle") + ".";
+        case "lever": return "The broken lever is on the back wall of the terrace room, right of the hidden wall cupboard. The missing handle is lying in " + whereIs("handle") + ".";
 
         case "cellar": return "The trapdoor to the CELLAR is in Room 106 (ground floor, south side). The cellar key is hidden in the hostel: the left stairs, the reception desk, or a dorm trunk. Ramu's note about his tin box: " + whereIs("cellarNote") + ".";
 
-        case "candles": return "The seven candles are on the altar in the terrace room. Ramu's diary pages: " + whereIs("d1") + ", " + whereIs("d2") + " and " + whereIs("d3") + ".";
+        case "candles": return "The seven registers are on the shelf in the owner's room on the terrace. Ramu's diary pages: " + whereIs("d1") + ", " + whereIs("d2") + " and " + whereIs("d3") + ".";
     }
 
     return "";
@@ -320,9 +352,11 @@ export function spoilers() {
         "7 rat     (mess hall rat hole)  cheese is in " + whereIs("cheese") + "; stand at the hole and press E",
         "8 lever   (terrace back wall)  handle is in " + whereIs("handle") + "; press E at the lever twice (fit, then pull)",
         "9 cellar  (tin box in the cellar, SW corner)  type " + c.cellar.code + "   [chalk strokes N, E, S, W = " + c.cellar.tally.join(", ") + "; note in " + whereIs("cellarNote") + "]",
-        "10 candles (terrace altar)  order: " + c.candles.order.join(" > "),
+        "10 registers (owner's room, terrace)  order: " + c.candles.order.join(" > "),
+        "+ Room 104 key: " + ["on the old terrace cot", "on the floor by the terrace chair (east)", "on the floor by the terrace chair (west)"][(c.kspot || {}).k104 || 0] + "   |   Room 101 key: " + ["on the roof, east corner", "on the roof, west of the tank", "on the roof, north-east corner"][(c.kspot || {}).k101 || 0],
+        "+ cellar key (in a trunk): " + ((typeof window !== "undefined" && window.hhKeySpot) ? window.hhKeySpot() : "see the trunks at the stairs / reception / terrace / roof"),
         "+ back stairs: the iron key is in " + whereIs("gatekey") + "; unlock the cage gate (west side, behind the hostel), climb the spiral to the terrace",
-        "+ ending: after the letter, the hidden door opens in the mess hall (north wall, middle); go through it and put the letter on Ramu's bed",
+        "+ chapter 3 done: a stone door rises in the graveyard behind the hostel; open the iron gate, walk down the stairs, and (once you have the letter) put it on Ramu's bed",
         "",
         "Notes: names " + whereIs("names") + ", notebook " + whereIs("cipher") + ", postcard " + whereIs("postcard") + ", book note " + whereIs("bookNote") + ",",
         "cards " + whereIs("card1") + " + " + whereIs("card2") + ", stations " + whereIs("stations") + ", draft " + whereIs("draft") + ",",

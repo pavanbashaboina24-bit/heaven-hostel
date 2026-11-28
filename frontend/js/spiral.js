@@ -4,7 +4,7 @@ import * as THREE from
 import { inventory } from "./inventory.js";
 import { audio } from "./audio.js";
 import { story } from "./story.js";
-import { frameHooks, getPlayer, canvasTexture } from "./haunted.js";
+import { frameHooks, getPlayer, canvasTexture, getWallMaterial } from "./haunted.js";
 import { tween } from "./secrets.js";
 import { events } from "./events.js";
 
@@ -18,7 +18,7 @@ import { events } from "./events.js";
 //     (gen.js: rooms.gatekey, the hint is on the terrace photograph)
 //   - once unlocked the gate STAYS OPEN: you can go up and come back down
 //     (the "you are locked in" scene belongs to the MAIN GATE, exterior.js)
-//   - it is a dread place: blood, hand prints, chains, a sick red light
+//   - it is a dread place: swinging chains and a flickering amber light
 //     that flickers, and a few scares on the way up and down
 //   - at the top a short bridge leads onto the terrace
 //     (a gap in the west parapet, world.js)
@@ -234,7 +234,7 @@ export function buildSpiral(scene, cs, interaction) {
 
         barMesh.setMatrixAt(i, dummy.matrix);
 
-        wallBox(S.cx + Math.cos(a) * S.fence, 0, S.cz + Math.sin(a) * S.fence, 0.34, 2.5, 0.34);
+        wallBox(S.cx + Math.cos(a) * S.fence, 0, S.cz + Math.sin(a) * S.fence, 0.3, 2.5, 0.3);
     });
 
     group.add(barMesh);
@@ -472,8 +472,8 @@ export function buildSpiral(scene, cs, interaction) {
 
     const handMat = new THREE.MeshBasicMaterial({ map: handTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
-    // stains on the treads
-    for (let j = 3; j < S.n - 1; j += 3 + (j % 4 === 0 ? 1 : 0)) {
+    // (no blood stains on the treads any more: blood is kept for the few story places)
+    for (let j = 3; j < 0; j += 3) {
 
         const c = centreAngle(j), rr = 1.0 + ((j * 7) % 10) * 0.12;
 
@@ -488,8 +488,8 @@ export function buildSpiral(scene, cs, interaction) {
         dread.add(p);
     }
 
-    // red hands on the pole, climbing up it
-    for (let k = 0; k < 9; k++) {
+    // (no red hand prints on the pole any more)
+    for (let k = 0; k < 0; k++) {
 
         const a = k * 2.3, y = 0.9 + k * 1.25;
 
@@ -535,7 +535,7 @@ export function buildSpiral(scene, cs, interaction) {
     }
 
     // a sick red light that flickers in the tower
-    const redLight = new THREE.PointLight(0xff2a18, 0, 10, 2);
+    const redLight = new THREE.PointLight(0xffa060, 0, 10, 2);
 
     redLight.position.set(0, 4, 0);
 
@@ -615,38 +615,59 @@ export function buildSpiral(scene, cs, interaction) {
         return m;
     };
 
-    // A NORMAL-SIZED door (1.1 m x 2.15 m) in the middle of the opening: the wall on both sides of it is
-    // filled in, so the old giant door (2 m x 2.7 m) is gone.
-    const CZ = (DZ0 + DZ1) / 2, DW_ = 1.1, DH_ = 2.15, jA = CZ - DW_ / 2, jB = CZ + DW_ / 2;
+    // THE GATE AT THE TOP OF THE STAIRS - a small black wrought-iron gate between two stone pillars
+    // (built from the reference picture: scroll work in the arch, spear tips, scrolls at the foot).
+    // 0.95 m wide, 1.95 m high: just big enough to walk through, not a big door.
+    // The wall on both sides is exactly as thick as the terrace wall (0.5) and stops at the opening.
+    const CZ = (DZ0 + DZ1) / 2, DW_ = 0.95, DH_ = 1.95, jA = CZ - DW_ / 2, jB = CZ + DW_ / 2;
 
-    // frame: two posts, the wall filled in to each side, and a lintel that fills the wall above the door
-    sceneBox(frameWood, 0.62, DH_ + 0.05, 0.17, DX, DY + (DH_ + 0.05) / 2, jA - 0.085);
+    const stoneM = new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 1 });
 
-    sceneBox(frameWood, 0.62, DH_ + 0.05, 0.17, DX, DY + (DH_ + 0.05) / 2, jB + 0.085);
+    const blackIron = new THREE.MeshStandardMaterial({ color: 0x1d1c1b, roughness: 0.5, metalness: 0.7 });
 
-    for (const [za, zb] of [[DZ0, jA - 0.17], [jB + 0.17, DZ1]]) {
+    const PIL = 0.32;                                   // stone pillar width (along z)
 
-        sceneBox(frameWood, 0.62, 4, zb - za, DX, DY + 2, (za + zb) / 2);
+    // the wall to each side of the pillars (same thickness as the terrace wall)
+    const wallStone = getWallMaterial();
+    const capStone = new THREE.MeshStandardMaterial({ color: 0x77736a, roughness: 1 });
+    for (const [za, zb] of [[DZ0, jA - PIL], [jB + PIL, DZ1]]) {
 
-        wallBox(DX, DY, (za + zb) / 2, 0.62, 4, zb - za);
+// (v27) the wall beside the gate is the SAME stone wall as the terrace wall (same material, 1.2 m high) with the same stone cap
+        sceneBox(wallStone, 0.5, 1.2, zb - za, DX, DY + 0.6, (za + zb) / 2);
+        sceneBox(capStone, 0.7, 0.2, zb - za, DX - 0.05, DY + 1.3, (za + zb) / 2);
+
+        wallBox(DX, DY, (za + zb) / 2, 0.5, 4, zb - za);
     }
 
-    sceneBox(frameWood, 0.62, 4 - (DH_ + 0.05), DW_ + 0.34, DX, DY + DH_ + 0.05 + (4 - (DH_ + 0.05)) / 2, CZ);
+    // two stone pillars with caps, and the wall filled in above the gate
+    for (const pz of [jA - PIL / 2, jB + PIL / 2]) {
 
-    sceneBox(iron, 0.64, 0.08, DW_ + 0.34, DX, DY + DH_ + 0.05, CZ);
+        sceneBox(wallStone, 0.5, DH_ + 0.25, PIL, DX, DY + (DH_ + 0.25) / 2, pz);
 
-    // a stone threshold and a little lamp that does not quite work
-    sceneBox(frameWood, 0.7, 0.05, DW_, DX, DY + 0.025, CZ);
+        sceneBox(stoneM, 0.62, 0.1, PIL + 0.12, DX, DY + DH_ + 0.3, pz);
 
-    const lampBulb = sceneBox(new THREE.MeshBasicMaterial({ color: 0xffb060 }), 0.12, 0.16, 0.12, DX + 0.45, DY + 2.55, (DZ0 + DZ1) / 2);
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), stoneM);
+
+        ball.position.set(DX, DY + DH_ + 0.46, pz);
+
+        scene.add(ball);
+    }
+
+// (v23) nothing is built over the gate: the tall wall above it is gone
+
+    // a stone step
+    sceneBox(stoneM, 0.7, 0.05, DW_, DX, DY + 0.025, CZ);
+
+    // a little lamp above that does not quite work
+const lampBulb = sceneBox(new THREE.MeshBasicMaterial({ color: 0xffb060 }), 0.12, 0.16, 0.12, DX, DY + DH_ + 0.7, jB + PIL / 2);
 
     const lampLight = new THREE.PointLight(0xff9a50, 0, 7, 2);
 
-    lampLight.position.set(DX + 0.6, DY + 2.4, (DZ0 + DZ1) / 2);
+lampLight.position.set(DX + 0.2, DY + DH_ + 0.6, jB + PIL / 2);
 
     scene.add(lampLight);
 
-    // the leaf, hinged on the south post, swings out onto the terrace
+    // the gate leaf, hinged on the south pillar: it swings out onto the terrace
     const dw = DW_ - 0.04;
 
     const pivotZ = jA + 0.02;
@@ -657,66 +678,79 @@ export function buildSpiral(scene, cs, interaction) {
 
     scene.add(leafPivot);
 
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.07, DH_, dw), doorWood);
+    const ib = (w, h, d, x, y, z) => {
 
-    leaf.position.set(0, DH_ / 2, dw / 2);
+        const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blackIron);
 
-    leafPivot.add(leaf);
+        o.position.set(x, y, z);
 
-    for (const y of [0.4, 1.05, 1.7]) {
+        leafPivot.add(o);
 
-        const band = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, dw), iron);
+        return o;
+    };
 
-        band.position.set(0, y, dw / 2);
+    const ring2 = (r, tube, y, z, arc) => {
 
-        leafPivot.add(band);
+        const o = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 6, 22, arc || Math.PI * 2), blackIron);
+
+        o.rotation.y = Math.PI / 2;               // lies in the plane of the gate
+
+        o.position.set(0, y, z);
+
+        leafPivot.add(o);
+
+        return o;
+    };
+
+    const HB = 1.5;                               // top of the straight part
+
+    // side stiles reach up to the finials, rails across, vertical bars with spear tips
+    ib(0.045, DH_ - 0.4, 0.045, 0, (DH_ - 0.4) / 2 + 0.05, 0.02);
+
+    ib(0.045, DH_ - 0.4, 0.045, 0, (DH_ - 0.4) / 2 + 0.05, dw - 0.02);
+
+    for (const y of [0.12, 0.5, HB]) ib(0.04, 0.045, dw, 0, y, dw / 2);
+
+    for (let k = 1; k < 7; k++) {
+
+        const z = (dw / 7) * k;
+
+        ib(0.025, HB - 0.1, 0.025, 0, (HB - 0.1) / 2 + 0.1, z);
+
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.1, 5), blackIron);
+
+        tip.position.set(0, HB + 0.05, z);
+
+        leafPivot.add(tip);
     }
 
-    for (let k = 1; k < 5; k++) {
+    // scroll work at the foot (three rings) and in the arch (two big scrolls, a cross, the arc)
+    for (const z of [dw * 0.2, dw * 0.5, dw * 0.8]) ring2(0.085, 0.011, 0.3, z);
 
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.08, DH_, 0.012), frameWood);
+    ring2(dw / 2, 0.013, HB, dw / 2, Math.PI);                       // the arch itself
 
-        plank.position.set(0, DH_ / 2, (dw / 5) * k);
+    for (const z of [dw * 0.27, dw * 0.73]) { ring2(0.13, 0.011, HB + 0.2, z); ring2(0.06, 0.009, HB + 0.2, z); }
 
-        leafPivot.add(plank);
+    ib(0.025, 0.3, 0.025, 0, HB + 0.3, dw / 2);                       // cross finial in the middle
+
+    ib(0.025, 0.025, 0.16, 0, HB + 0.34, dw / 2);
+
+    for (const z of [0.02, dw - 0.02]) {                              // fleur-de-lis style finials on the stiles
+
+        const f = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.13, 6), blackIron);
+
+        f.position.set(0, DH_ - 0.27, z);
+
+        leafPivot.add(f);
     }
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 6, 14), iron);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 12), blackIron);
 
-    ring.position.set(0.07, 1.0, dw - 0.16);
+    ring.position.set(0.05, 1.0, dw - 0.1);
 
     ring.rotation.y = Math.PI / 2;
 
     leafPivot.add(ring);
-
-    for (const sx of [-1, 1]) {
-
-        const hp = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), handMat);
-
-        hp.position.set(sx * 0.045, 1.25, dw * 0.55);
-
-        hp.rotation.y = sx * Math.PI / 2;
-
-        leafPivot.add(hp);
-    }
-
-    // scratch marks from the INSIDE of the door ("let me out")
-    const scratchTex = canvasTexture(128, 256, (g, w, h) => {
-
-        g.clearRect(0, 0, w, h);
-
-        g.strokeStyle = "rgba(200,190,170,0.5)"; g.lineWidth = 2;
-
-        for (let k = 0; k < 14; k++) { const x = 18 + (k % 5) * 20 + Math.random() * 8; g.beginPath(); g.moveTo(x, 30 + Math.random() * 40); g.lineTo(x + Math.random() * 10 - 5, 150 + Math.random() * 90); g.stroke(); }
-    });
-
-    const scratches = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.5), new THREE.MeshBasicMaterial({ map: scratchTex, transparent: true, depthWrite: false }));
-
-    scratches.position.set(0.041, 1.05, dw * 0.5);
-
-    scratches.rotation.y = Math.PI / 2;
-
-    leafPivot.add(scratches);
 
     // what stops you while the door is shut
     const doorBlocks = [];
@@ -741,7 +775,7 @@ export function buildSpiral(scene, cs, interaction) {
 
     const dTrig = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
 
-    dTrig.scale.set(2.2, DH_, 1.7);
+    dTrig.scale.set(2.0, DH_, 1.5);
 
     dTrig.position.set(DX, DY + DH_ / 2, CZ);
 

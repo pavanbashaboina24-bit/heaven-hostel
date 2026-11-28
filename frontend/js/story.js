@@ -14,7 +14,8 @@
 import { inventory } from "./inventory.js";
 import { audio } from "./audio.js";
 import { events } from "./events.js";
-import { CLUES, STORY, STORY3, STORY4, ENDING, LETTER, REVEAL } from "./clues.js";
+import { chapter2Cinematic, gateLockCinematic } from "./cinematic.js";
+import { CLUES, STORY, STORY3, STORY4, ENDING, LETTER } from "./clues.js";
 import { theCase, hint, whereIs, papersOf } from "./gen.js";
 import { locks } from "./locks.js";
 
@@ -111,6 +112,19 @@ body.playing #hh-story{display:block}
 #hh-screen .pl .pc{position:absolute;left:0;right:0;bottom:12px;text-align:center;font:italic 700 19px "Segoe Print","Bradley Hand","Comic Sans MS",cursive;color:#2a2060}
 #hh-screen .skip{position:absolute;top:max(12px,env(safe-area-inset-top));right:14px;z-index:5;padding:6px 12px;border:1px solid rgba(255,255,255,.35);border-radius:6px;color:#ddd;font:13px sans-serif;background:rgba(0,0,0,.45);letter-spacing:.08em}
 @media (max-width:700px){#hh-screen .card{top:5%}#hh-screen .card.l{left:3%}#hh-screen .card.r{right:3%}#hh-screen .np .hl{font-size:20px}#hh-screen .ms .mt{font-size:30px}}
+/* (v24) phones: the picture, the card and the story text never overlap - the card stays small in the top part, the text sits in its own dark panel below it */
+@media (max-width:900px),(max-aspect-ratio:4/3){
+  #hh-screen .ttl{font-size:28px;top:3%}
+  #hh-screen .card{top:11%}
+  #hh-screen .np{width:min(250px,60vw);padding:10px 12px 8px}
+  #hh-screen .np .hl{font-size:16px}#hh-screen .np .sub{font-size:11px}#hh-screen .np .mast{font-size:9px}
+  #hh-screen .ms{width:min(220px,56vw);padding:8px}
+  #hh-screen .ms .mt{font-size:22px}#hh-screen .ms .ph{width:70px;height:82px;margin:4px auto}#hh-screen .ms .mn{font-size:12px}#hh-screen .ms .mx{font-size:10.5px}
+  #hh-screen .pl{width:min(190px,50vw);padding:8px 8px 32px}#hh-screen .pl .pi{height:26vw}#hh-screen .pl .pc{font-size:14px;bottom:8px}
+  #hh-screen .cap{bottom:11%;width:92vw;max-height:40%;overflow-y:auto;font-size:clamp(13px,3.9vw,18px);line-height:1.45;background:rgba(0,0,0,.62);padding:10px 12px;border-radius:8px;box-sizing:border-box}
+  #hh-screen .dots{bottom:4.5%}#hh-screen .go{bottom:1.5%}
+}
+@media (max-height:480px){#hh-screen .ttl{font-size:22px;top:2%}#hh-screen .card{top:9%;transform-origin:top left}#hh-screen .cap{bottom:12%;max-height:44%;font-size:13px}}
 #hh-screen .bg.zoomin{animation-name:hhZoomIn;animation-duration:9s}
 @keyframes hhZoomIn{from{transform:scale(1.02)}to{transform:scale(1.35) translate(-2%,1%)}}
 `;
@@ -366,9 +380,7 @@ class Story {
         this.ui();
 
         // saves from before the 3-3-3 chapters: a chapter whose puzzles are all done counts as shown
-        if (this.flag("story_shown") && L2.every((x) => this.solved(x))) inventory.setFlag("story3_shown");
-
-        if (this.flag("story3_shown") && L3.every((x) => this.solved(x))) inventory.setFlag("story4_shown");
+// (v27) the chapter stories are shown by solve() (queue): refresh() never marks them as shown any more
 
         const c1 = this.count(L1), c2 = this.count(L2), c3 = this.count(L3), cf = this.count(FINAL);
 
@@ -391,13 +403,13 @@ class Story {
             ch = "Chapter 3"; ob = "What did Ramu promise?  Clues " + c3 + " / " + L3.length; ht = hint(this.next());
         }
         else if (cf < FINAL.length) {
-            ch = "Final chapter"; ob = "Light the seven candles.  His last wish."; ht = hint(this.next());
+            ch = "Final chapter"; ob = "Pull out the seven registers.  His last wish."; ht = hint(this.next());
         }
         else if (!this.flag("letter_found")) {
-            ch = "Final chapter"; ob = "Find Ramu's letter."; ht = "Where did he sit alone, watching the gate?  (A hidden door has opened in the mess hall: north wall, opposite the bookcase.)";
+            ch = "Final chapter"; ob = "Find Ramu's letter."; ht = "Where did he sit alone, watching the gate?  (Behind the hostel, in the old graveyard, a stone door has risen out of the ground.)";
         }
         else if (!this.flag("room_entered")) {
-            ch = "Final chapter"; ob = "Take Ramu's letter through the hidden door."; ht = "Mess hall, ground floor: the north wall, opposite the bookcase.";
+            ch = "Final chapter"; ob = "Take Ramu's letter down to the hidden room."; ht = "The old graveyard behind the hostel: open the iron gate and walk down the stone stairs.";
         }
         else if (!inventory.has("ramu_letter") && !this.flag("game_finished")) {
             ch = "The end"; ob = "Bring Ramu's letter."; ht = "It is sewn inside the swing seat in the yard. Cut it open with the rusty blade.";
@@ -406,7 +418,9 @@ class Story {
             ch = "The end"; ob = "Lay Ramu's letter on his bed."; ht = "Stand near his bed.";
         }
 
-        this.box.innerHTML = '<div class="ch">' + ch + '</div><div class="ob">' + ob + '</div><div class="ht">' + ht + '</div>';
+// (v24) no more clue box at the top of the screen: the clues are the papers and objects in the game itself
+        this.box.innerHTML = "";
+        this.box.style.display = "none";
     }
 
     // ------------------------------------------------ full-screen story pages
@@ -631,29 +645,29 @@ class Story {
 
     // the main gate has just closed behind you
     lockedIn(onDone) {
-
-        this.pages([
-            { img: "story_gate.jpg", title: "LOCKED IN", fx: ["bars", "shake", "flash", "dust"], text: "THE GATE SLAMS SHUT BEHIND YOU.\n\nThe chain wraps itself round the bars.\nThe padlock turns, all by itself." },
-            { img: "story_night.jpg", title: "RAMU IS WATCHING YOU", fx: ["eyes", "flicker", "fog"], text: "You are not alone in here.\n\nFrom one dark window, something saw you come in.\nIt has been waiting a very long time." },
-            { img: "story_empty.jpg", fx: ["eyes", "flicker", "fog"], text: "To Ramu, you are not a stranger.\n\nYou are one of the friends who used to laugh at him.\nHe has been waiting for you at the gate for years.\n\nHe will not hear you say you are somebody else." },
-            { img: "story_ghost_walk.jpg", fx: ["blood", "dust", "flicker"], text: "No one who came in was ever allowed out.\n\nSolve his puzzles. Learn what happened to him.\nFind his letter.\n\nOnly then will the gate open again." }
-        ], { last: "Enter  -  go in", onDone: () => { this.refresh(); if (onDone) onDone(); } });
+        // (v23) not story pages any more: a short cinematic with lightning, chains winding over the screen and the title slamming in
+        gateLockCinematic(() => { this.refresh(); if (onDone) onDone(); });
     }
-
     // ------------------------------------------------ solving a puzzle
     solve(id) {
 
-        const clue = { title: CLUES[id].title };
-
+const clue = { title: CLUES[id].title };
+        // (v27) the papers that pointed to THIS puzzle are used up now (the warning paper, earlier clue pages)
+        for (const f of [...inventory.flags]) {
+            if (f.startsWith("hintfor_" + id + "__")) inventory.remove("clue_" + f.split("__")[1]);
+        }
+        inventory.remove("door_warning");
         inventory.setFlag("pz_" + id);
 
         clue.text = this.clueText(id);
 
         const cid = "clue_" + id;
 
-        inventory.define(cid, { name: clue.title, kind: "letter", text: clue.text, icon: "\uD83D\uDCDC" });
-
+inventory.define(cid, { name: clue.title, kind: "letter", text: clue.text, icon: "\uD83D\uDCDC" });
         inventory.add(cid);
+        // this page holds the hint for the NEXT puzzle: it stays in the bag until that puzzle is solved
+        const nx = this.next();
+        if (nx) inventory.setFlag("hintfor_" + nx + "__" + id);
 
         // the papers of this puzzle are used up: the ones in your bag and the ones
         // still lying in the rooms vanish
@@ -674,7 +688,7 @@ class Story {
 
         // show the page, then (maybe) the story
         // (the paper crumbles to dust when you close it: the next hint is on the HUD)
-        inventory.openReader({ title: clue.title, text: clue.text, mode: "view", vanish: cid });
+inventory.openReader({ title: clue.title, text: clue.text, mode: "view" });   // (v27) it stays in your bag, to read again until the next puzzle is solved
 
         if (id === "candles") inventory.setFlag("wish_known");
 
@@ -694,10 +708,6 @@ class Story {
             this.queue.push("wish");
         }
 
-        // all ten puzzles done: the hidden door in the mess hall appears
-        if (ORDER.every((x) => this.solved(x))) {
-            this.queue.push("reveal");
-        }
     }
 
     tick() {
@@ -718,13 +728,29 @@ class Story {
 
             inventory.setFlag("story3_shown");
 
-            this.pages(STORY3, { last: "Enter  -  chapter 3", onDone: () => this.refresh() });
+            // chapter 2 is complete: a short cinematic first (cinematic.js), then the story pages
+            this.busy = true;
+
+            chapter2Cinematic(() => {
+
+                this.busy = false;
+
+                this.pages(STORY3, { last: "Enter  -  chapter 3", onDone: () => this.refresh() });
+            });
         }
         else if (job === "story4") {
 
             inventory.setFlag("story4_shown");
 
-            this.pages(STORY4, { last: "Enter  -  the final chapter", onDone: () => this.refresh() });
+            // chapter 3 is done: the ground behind the hostel opens (mystery.js: the hidden stone door)
+            this.pages(STORY4, {
+                last: "Enter  -  the final chapter",
+                onDone: () => {
+                    this.refresh();
+                    events.emit("reveal-grave");
+                    setTimeout(() => inventory.say("Something heavy shifted behind the hostel, in the old graveyard.", 6), 1200);
+                }
+            });
         }
         else if (job === "wish") {
 
@@ -732,11 +758,6 @@ class Story {
                 img: "story_wish.jpg", title: "HIS LAST WISH",
                 text: "Ramu had one wish left.\n\nA letter he never sent, stitched into the seat of the swing under the dead tree.\n\nTake the rusty blade. Go out to the yard."
             }], { last: "Enter  -  go", onDone: () => { this.refresh(); inventory.say("The swing under the dead tree... in the yard.", 5); } });
-        }
-        else if (job === "reveal") {
-
-            // the hidden door appears (mystery.js listens)
-            this.pages(REVEAL, { last: "Enter  -  continue", onDone: () => { events.emit("reveal-door"); this.refresh(); } });
         }
         else if (job === "ending") {
 
@@ -759,7 +780,7 @@ class Story {
 
         inventory.openReader({ title: LETTER.title, text: LETTER.text, mode: "view" });
 
-        inventory.say("Take the letter to the hidden door in the mess hall.", 5);
+        inventory.say("Take the letter down the stone stairs in the graveyard, to the hidden room.", 5);
     }
 
     // after you have walked out: pictures of the girl taking the letter home and the family crying over it

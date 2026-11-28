@@ -5,61 +5,40 @@ import { M, U, newBuilder, bulb, canvasTexture, getPlayer, frameHooks } from "./
 import { createGhostModel } from "./ghostmodel.js";
 import { inventory } from "./inventory.js";
 import { audio } from "./audio.js";
-import { story, ALL } from "./story.js";
+import { story } from "./story.js";
 import { events } from "./events.js";
 import { tween } from "./secrets.js";
 import { startOutro, initOutro } from "./outro.js";
+import { openRoomGame } from "./puzzles.js";
 
 // ======================================================
-// RAMU'S SECRET ROOM  -  where the game ends
+// RAMU'S HIDDEN ROOM  -  a quiet, peaceful place far below the graveyard
 //
-//   Nobody can know this room exists until the very end:
-//
-//   - the room itself is built far below the hostel (y = -24). It has no
-//     stairs, no door and no way in: only the secret door below leads there.
-//   - the SECRET DOOR is in the mess hall (ground-floor hall), north wall,
-//     between the two doors on the right.  Until the letter is found it is
-//     NOT THERE: not drawn, not clickable.
-//   - when Ramu's letter is found (story.findLetter) the door appears,
-//     opens, and E on it fades the screen and brings you into the room.
-//   - in the room: E on the bed puts the letter there -> the ending.
+//   - the way in is a small stone door in the old graveyard behind the hostel. It is NOT THERE
+//     at the start: the ground is plain ground (the cover below looks exactly like the rest).
+//     When chapter 3 is finished the story says "reveal-grave": the ground shakes, the cover
+//     drops away and the stone door rises out of the earth.
+//   - E on the iron gate opens it. Behind it are real stone stairs (two flights and a landing)
+//     that you simply WALK down: 30 steps, no ladder, no trapdoor, no loading screen.
+//   - at the bottom a short passage leads to the room: warm light, clean walls, a sofa,
+//     books, plants and a little game on the table. No ghost can follow you in here
+//     (ghosts.suspended while you are below) and nothing scary happens.
+//   - E on the bed with Ramu's letter ends the game (the ending scene).
 //
 // Edit the numbers below to move things.
 // ======================================================
 
-const ROOM = { x: 0, y: -24, z: 0, hx: 4.4, hz: 3.7 };
+// the room (centre of the floor).  Everything inside is positioned relative to this.
+export const ROOM = { x: -20.0, y: -6.0, z: 0.8, hx: 4.4, hz: 3.7 };
 
-// the shovel that breaks the crypt hatch open
-inventory.define("shovel", {
-    name: "Old shovel", kind: "thing", icon: "\u26CF\uFE0F", text: "A heavy old grave-digger's shovel. Strong enough to break rusted chains and a stone seal."
-});
+// the hole in the ground floor above the first flight of stairs (world x / z).  exterior.js leaves
+// this rectangle out of the ground and fills it with a cover until the entrance is revealed.
+export const ENTRANCE = { x0: -22.6, x1: -21.0, z0: -8.4, z1: -4.2 };
 
-// the secret door in the mess hall (world position of the door's middle on the wall)
-const DOOR = { x: 5.25, z: -3.75 };
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ------------------------------------------------------ the black fade
-let fadeEl = null;
-
-function fade(to, ms) {
-
-    if (!fadeEl) {
-
-        fadeEl = document.createElement("div");
-
-        fadeEl.style.cssText = "position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:900;";
-
-        document.body.appendChild(fadeEl);
-    }
-
-    fadeEl.style.transition = "opacity " + (ms || 900) + "ms ease";
-
-    requestAnimationFrame(() => { fadeEl.style.opacity = String(to); });
-}
+const PHONE = typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
 // ======================================================
-// THE ROOM UNDERGROUND (built once, empty and unreachable)
+// THE ROOM (built once, far below the graveyard)
 // ======================================================
 export function buildMystery(scene, cs, interaction) {
 
@@ -73,28 +52,55 @@ export function buildMystery(scene, cs, interaction) {
 
     const std = (color, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 1 }, extra || {}));
 
-    const plaster = std(0x7a735f, { emissive: 0x15120c });
+    // warm, clean colours
+    const plaster = std(0xe0d2b4, { emissive: 0x1c160c });
 
-    const floorM = std(0x3a2f26);
+    const wood = std(0x9a7448);
 
-    const wood = std(0x5a4028);
+    const darkWood = std(0x6a4a2c);
 
-    const darkWood = std(0x2e1f14);
+    const iron = std(0x4a4a4c, { roughness: 0.6, metalness: 0.5 });
 
-    const iron = std(0x2a2c2f, { roughness: 0.6, metalness: 0.5 });
+    const sheet = std(0xf2ecdc);
 
-    const sheet = std(0xb9b09a);
+    const blanket = std(0x4a78a8);
 
-    const blanket = std(0x8a3a30);
+    const cloth = std(0xd9c79c, { emissive: 0x2a2418 });
 
-    const cloth = std(0xcdbb96, { emissive: 0x2a2418 });
-
-    const paper = std(0xd8d0b4, { emissive: 0x2a2618 });
+    const paper = std(0xf0e8cc, { emissive: 0x2a2618 });
 
     const { hx, hz } = ROOM;
 
     const W = hx * 2 + 0.6, D = hz * 2 + 0.6;
 
+    // ---- floor: light wooden planks ----
+    const plankTex = canvasTexture(256, 256, (g, w, h) => {
+
+        g.fillStyle = "#b08a5a"; g.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 8; i++) {
+
+            const sh = 150 + Math.floor(Math.random() * 30);
+
+            g.fillStyle = "rgb(" + sh + "," + Math.floor(sh * 0.75) + "," + Math.floor(sh * 0.5) + ")";
+
+            g.fillRect(0, i * 32, w, 31);
+
+            g.fillStyle = "rgba(60,40,20,0.35)"; g.fillRect(0, i * 32 + 31, w, 1);
+        }
+    });
+
+    if (plankTex) { plankTex.wrapS = plankTex.wrapT = THREE.RepeatWrapping; plankTex.repeat.set(3, 2); }
+
+    const floorM = new THREE.MeshStandardMaterial({ map: plankTex || null, color: plankTex ? 0xffffff : 0x9a7448, roughness: 0.9 });
+
+    R.box(floorM, hx * 2, 0.1, hz * 2, 0, -0.1, 0);
+
+    cs.platforms.push({
+        x0: ROOM.x - hx, x1: ROOM.x + hx, z0: ROOM.z - hz, z1: ROOM.z + hz, y: ROOM.y
+    });
+
+    // ---- walls (the north wall has the doorway to the stairs) ----
     const wall = (w, d, x, z) => {
 
         R.box(plaster, w, 3.4, d, x, 0, z);
@@ -102,7 +108,15 @@ export function buildMystery(scene, cs, interaction) {
         R.collider(w, 3.4, d, x, 0, z);
     };
 
-    wall(W, 0.3, 0, -hz - 0.15);
+    const DOORW = 1.3;
+
+    const sideW = (W - DOORW) / 2;
+
+    wall(sideW, 0.3, -(DOORW / 2 + sideW / 2), -hz - 0.15);
+
+    wall(sideW, 0.3, (DOORW / 2 + sideW / 2), -hz - 0.15);
+
+    R.box(plaster, DOORW, 1.2, 0.3, 0, 2.2, -hz - 0.15);
 
     wall(W, 0.3, 0, hz + 0.15);
 
@@ -110,13 +124,28 @@ export function buildMystery(scene, cs, interaction) {
 
     wall(0.3, D, hx + 0.15, 0);
 
+    // wooden door frame
+    R.box(darkWood, 0.1, 2.2, 0.36, -DOORW / 2, 0, -hz - 0.15);
+
+    R.box(darkWood, 0.1, 2.2, 0.36, DOORW / 2, 0, -hz - 0.15);
+
+    R.box(darkWood, DOORW + 0.2, 0.12, 0.36, 0, 2.2, -hz - 0.15);
+
+    // ceiling with wooden beams
     R.box(plaster, W, 0.3, D, 0, 3.3, 0);
 
-    R.box(floorM, hx * 2, 0.1, hz * 2, 0, -0.1, 0);
+    for (const bz of [-2.4, 0, 2.4]) R.box(darkWood, hx * 2, 0.16, 0.22, 0, 3.15, bz);
 
-    cs.platforms.push({
-        x0: ROOM.x - hx, x1: ROOM.x + hx, z0: ROOM.z - hz, z1: ROOM.z + hz, y: ROOM.y
-    });
+    // wooden panelling along the lower walls
+    R.box(darkWood, hx * 2, 0.9, 0.04, 0, 0, hz - 0.02);
+
+    R.box(darkWood, 0.04, 0.9, hz * 2, -hx + 0.02, 0, 0);
+
+    R.box(darkWood, 0.04, 0.9, hz * 2, hx - 0.02, 0, 0);
+
+    R.box(darkWood, (W - DOORW) / 2 - 0.2, 0.9, 0.04, -2.6, 0, -hz + 0.02);
+
+    R.box(darkWood, (W - DOORW) / 2 - 0.2, 0.9, 0.04, 2.6, 0, -hz + 0.02);
 
     // ------------------------------------------------ a child's drawing kit (crayon look)
     const FONT = '"Comic Sans MS","Segoe Print","Bradley Hand",cursive';
@@ -302,8 +331,8 @@ export function buildMystery(scene, cs, interaction) {
         arts.push({ px, pz, ry, y, wd, ht, caption });
     };
 
-    art(D_.village, 1.7, 1.28, "N", 0, 1.75, "A drawing of a village: a big tamarind tree, a small house, and three people holding hands.\n'KOTHAPALLI - my home.'");
-    art(D_.bangles, 1.4, 1.05, "N", -2.9, 1.75, "'Amma sold her bangles for my fees. I will buy them back one day.'");
+    art(D_.village, 1.5, 1.13, "N", -1.45, 1.75, "A drawing of a village: a big tamarind tree, a small house, and three people holding hands.\n'KOTHAPALLI - my home.'");
+    art(D_.bangles, 1.4, 1.05, "N", -3.1, 1.75, "'Amma sold her bangles for my fees. I will buy them back one day.'");
     art(D_.bus, 1.4, 1.05, "N", 2.9, 1.75, "A yellow bus, and a small boy waving from the window.\n'Bye bye Kothapalli.'");
     art(D_.gopal, 1.4, 1.05, "W", -2.4, 1.75, "'Gopal never laughed. Maybe he is my friend?'");
     art(D_.calendar, 1.3, 1.0, "W", 0.3, 2.15, "Every day crossed off, up to one circled in green:\n'DASARA - going home!'");
@@ -311,104 +340,70 @@ export function buildMystery(scene, cs, interaction) {
     art(D_.promises, 1.4, 1.05, "E", -1.3, 1.9, "'MY PROMISES: make Amma proud. Fix Nanna's roof. Buy back the bangles. Find one friend. Do not cry at night.'\nTwo are ticked. The rest are not.");
     art(D_.star, 1.2, 0.9, "E", 0.9, 1.9, "A gold star. 'FIRST. Amma will be so happy.'");
     art(D_.roof, 1.4, 1.05, "E", 2.7, 1.75, "'Nanna's roof has a hole. I will fix it at Dasara.'");
-    art(D_.hostel, 1.4, 1.05, "S", -3.3, 1.75, "'HEAVEN HOSTEL (it does not feel like heaven).'");
-    art(D_.laugh, 1.4, 1.05, "S", -1.7, 1.75, "A ring of boys. 'HA HA HA HA.' And one small boy, crying, in the middle.\n'me'");
     art(D_.terrace, 1.4, 1.05, "S", 1.7, 1.75, "A boy on a roof at night, holding a phone to the stars.\n'The only place with signal. Amma, I am fine.'");
 
-    // ------------------------------------------------ the rug, toys, kite, stars
-    const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.4), new THREE.MeshBasicMaterial({
-        map: canvasTexture(256, 180, (g, w, h) => {
-            g.fillStyle = "#6a2a24"; g.fillRect(0, 0, w, h); g.strokeStyle = "#d8b060"; g.lineWidth = 6; g.strokeRect(10, 10, w - 20, h - 20);
-            g.strokeStyle = "#3a5a8a"; g.lineWidth = 4; g.strokeRect(26, 26, w - 52, h - 52);
-            for (let k = 0; k < 7; k++) { g.fillStyle = k % 2 ? "#d8b060" : "#3a5a8a"; g.beginPath(); g.arc(46 + k * 27, h / 2, 9, 0, 7); g.fill(); }
-        }), color: 0x9a9080
-    }));
 
-    rug.rotation.x = -Math.PI / 2;
+    // ------------------------------------------------ the rug (warm patterns) in the middle
+    const rugTex = canvasTexture(256, 180, (g, w, h) => {
 
-    rug.position.set(0.3, 0.012, 0.2);
+        g.fillStyle = "#8a3a2c"; g.fillRect(0, 0, w, h);
 
-    R.group.add(rug);
+        g.strokeStyle = "#e8c878"; g.lineWidth = 6; g.strokeRect(10, 10, w - 20, h - 20);
 
-    // cricket bat and ball in a corner
-    R.box(wood, 0.1, 0.9, 0.04, hx - 0.35, 0, -hz + 0.3, { ry: 0.2 });
+        g.strokeStyle = "#2c5a6a"; g.lineWidth = 4; g.strokeRect(24, 24, w - 48, h - 48);
 
-    R.box(std(0xb02020), 0.12, 0.12, 0.12, hx - 0.8, 0, -hz + 0.45);
+        g.fillStyle = "#e8c878";
 
-    // a toy bullock cart (his village toy)
-    R.box(wood, 0.5, 0.06, 0.3, -2.0, 0.14, hz - 0.8);
+        for (let i = 0; i < 5; i++) {
 
-    R.box(darkWood, 0.04, 0.22, 0.34, -1.82, 0, hz - 0.8);
+            const cx = 48 + i * 40;
 
-    R.box(darkWood, 0.04, 0.22, 0.34, -2.18, 0, hz - 0.8);
+            g.beginPath(); g.moveTo(cx, h / 2 - 20); g.lineTo(cx + 14, h / 2); g.lineTo(cx, h / 2 + 20); g.lineTo(cx - 14, h / 2); g.closePath(); g.fill();
+        }
+    });
 
-    R.box(std(0xc08a50), 0.18, 0.14, 0.14, -2.45, 0.1, hz - 0.8);
+    R.decal(new THREE.MeshStandardMaterial({ map: rugTex || null, color: rugTex ? 0xffffff : 0x8a3a2c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }), 3.4, 2.4, 0, 1.5, 0);
 
-    // paper boats and crayons on the floor
-    for (const [x, z, c, r] of [[1.2, 1.6, 0xe8e0c8, 0.3], [-0.6, 2.2, 0xd8c8a0, 1.2], [1.9, -0.5, 0xe0e0e8, 2.2]]) R.box(std(c), 0.16, 0.08, 0.1, x, 0.02, z, { ry: r });
-
-    for (const [x, z, c] of [[0.5, 0.6, 0xd02020], [0.62, 0.7, 0x2060d0], [0.4, 0.78, 0x20a040], [0.7, 0.55, 0xe0c020]]) R.box(std(c, { emissive: c, emissiveIntensity: 0.15 }), 0.1, 0.02, 0.02, x, 0.02, z, { ry: x * 5 });
-
-    // a kite on a string, paper planes, a mobile of stars (hung from the ceiling)
-    const kite = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9), new THREE.MeshBasicMaterial({
-        map: canvasTexture(128, 160, (g, w, h) => {
-            g.fillStyle = "#c8302a"; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w, h * 0.4); g.lineTo(w / 2, h); g.lineTo(0, h * 0.4); g.fill();
-            g.strokeStyle = "#ffd23a"; g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.moveTo(0, h * 0.4); g.lineTo(w, h * 0.4); g.stroke();
-        }), color: 0xc0b8a8, side: THREE.DoubleSide
-    }));
-
-    kite.position.set(-1.4, 2.2, -0.8);
-
-    kite.rotation.set(0.3, 0.6, 0.2);
-
-    R.group.add(kite);
-
-    R.box(std(0x333333), 0.01, 0.7, 0.01, -1.4, 2.65, -0.8);
-
-    for (const [x, z, r] of [[1.4, -1.0, 0.5], [2.0, 0.8, -0.4], [-0.4, 1.4, 1.1]]) R.box(std(0xeee8d8), 0.3, 0.012, 0.18, x, 2.6, z, { ry: r });
-
-    const starMat = new THREE.MeshBasicMaterial({ color: 0xffe28a });
-
-    for (let k = 0; k < 60; k++) {
-
-        const star = new THREE.Mesh(U.box, starMat);
-
-        star.scale.set(0.07, 0.01, 0.07);
-
-        star.position.set((Math.random() * 2 - 1) * (hx - 0.4), 3.14, (Math.random() * 2 - 1) * (hz - 0.4));
-
-        star.rotation.y = Math.random() * 3;
-
-        R.group.add(star);
-    }
-
-    // ------------------------------------------------ the bed (west wall)
+    // ------------------------------------------------ the bed (west wall)  [the ending happens here]
     const bx = -hx + 0.75, bz = 0.3;
 
     for (const dx of [-0.42, 0.42]) {
 
         for (const dz of [-0.95, 0.95]) {
 
-            R.box(iron, 0.06, 0.4, 0.06, bx + dx, 0, bz + dz);
+            R.box(wood, 0.07, 0.4, 0.07, bx + dx, 0, bz + dz);
         }
     }
 
-    R.box(iron, 0.95, 0.05, 2.0, bx, 0.4, bz);
+    R.box(wood, 0.95, 0.05, 2.0, bx, 0.4, bz);
 
     R.box(sheet, 0.9, 0.12, 1.9, bx, 0.45, bz);
 
-    R.box(blanket, 0.9, 0.06, 1.1, bx, 0.57, bz + 0.4);
+    R.box(blanket, 0.92, 0.06, 1.1, bx, 0.57, bz + 0.4);
 
     R.box(sheet, 0.5, 0.1, 0.3, bx, 0.57, bz - 0.8);
 
-    R.box(iron, 1.0, 0.7, 0.05, bx, 0.4, bz - 1.0);
+    R.box(darkWood, 1.0, 0.7, 0.05, bx, 0.4, bz - 1.0);
 
     R.collider(1.0, 0.7, 2.1, bx, 0, bz);
 
     // the village shirt, folded at the foot of the bed
     R._m(U.box, cloth, 0.4, 0.07, 0.34, bx, 0.62, bz + 0.78, { keep: true, ry: 0.15 });
 
-    // ---- the desk (east wall) with his school bag and books ----
+    // a little table with a lamp beside the bed
+    R.box(wood, 0.45, 0.04, 0.45, -hx + 0.35, 0.5, bz - 1.35);
+
+    R.box(wood, 0.05, 0.5, 0.05, -hx + 0.2, 0, bz - 1.5);
+
+    R.box(wood, 0.05, 0.5, 0.05, -hx + 0.5, 0, bz - 1.2);
+
+    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xffe0a0 });
+
+    R.cyl(iron, 0.14, 0.03, -hx + 0.35, 0.54, bz - 1.35);
+
+    R.cyl(lampGlow, 0.22, 0.18, -hx + 0.35, 0.6, bz - 1.35);
+
+    // ------------------------------------------------ the desk (east wall) with his school bag and books
     const dx0 = hx - 0.8, dz0 = -1.3;
 
     R.box(wood, 0.7, 0.05, 1.5, dx0, 0.74, dz0);
@@ -423,30 +418,261 @@ export function buildMystery(scene, cs, interaction) {
 
     R.collider(0.75, 0.8, 1.55, dx0, 0, dz0);
 
-    R.box(darkWood, 0.34, 0.3, 0.42, dx0, 0.79, dz0 - 0.4);            // bag
+    R.box(darkWood, 0.34, 0.3, 0.42, dx0, 0.79, dz0 - 0.4);
 
-    R.box(paper, 0.22, 0.1, 0.3, dx0 - 0.05, 0.79, dz0 + 0.2, { ry: 0.3 });   // books
+    R.box(paper, 0.22, 0.1, 0.3, dx0 - 0.05, 0.79, dz0 + 0.2, { ry: 0.3 });
 
-    R.box(std(0x2a4a7a), 0.2, 0.08, 0.28, dx0 - 0.05, 0.89, dz0 + 0.2, { ry: -0.2 });
+    R.box(std(0x2a5a8a), 0.2, 0.08, 0.28, dx0 - 0.05, 0.89, dz0 + 0.2, { ry: -0.2 });
 
-    // a chair
+    R.cyl(lampGlow, 0.16, 0.16, dx0 + 0.15, 0.8, dz0 - 0.1);
+
+    // a chair at the desk
     R.box(wood, 0.45, 0.05, 0.45, dx0 - 0.85, 0.45, dz0 + 0.1);
 
     R.box(wood, 0.05, 0.45, 0.45, dx0 - 1.05, 0.45, dz0 + 0.1);
 
     R.collider(0.5, 0.9, 0.5, dx0 - 0.85, 0, dz0 + 0.1);
 
-    // a small trunk (kept away from the door)
-    R.box(darkWood, 0.8, 0.45, 0.5, -2.7, 0, hz - 0.5);
+    // ------------------------------------------------ a comfortable sofa (south wall), armchairs, coffee table
+    const teal = std(0x3f7f7a), mustard = std(0xc9a040), cream = std(0xe8dcc0);
 
-    R.box(iron, 0.82, 0.05, 0.52, -2.7, 0.3, hz - 0.5);
+    R.box(teal, 1.9, 0.4, 0.85, 0, 0, hz - 0.5);
 
-    R.collider(0.85, 0.5, 0.55, -2.7, 0, hz - 0.5);
+    R.box(teal, 1.9, 0.55, 0.2, 0, 0.4, hz - 0.18);
 
-    // ---- warm light: a ceiling bulb and a little lamp by the bed ----
-    bulb(R, 0, 0, false, "U", { y: 2.9, top: 3.3, color: 0xffe2b0, light: 0xffd49a });
+    R.box(teal, 0.2, 0.35, 0.85, -0.95, 0.4, hz - 0.5);
 
-    bulb(R, bx + 1.2, bz + 1.0, false, "U", { y: 1.2, top: 3.3, color: 0xffc080, light: 0xffb070 });
+    R.box(teal, 0.2, 0.35, 0.85, 0.95, 0.4, hz - 0.5);
+
+    R.box(mustard, 0.8, 0.16, 0.6, -0.4, 0.4, hz - 0.55);
+
+    R.box(mustard, 0.8, 0.16, 0.6, 0.4, 0.4, hz - 0.55);
+
+    R.collider(2.0, 0.95, 0.95, 0, 0, hz - 0.5);
+
+    for (const ax of [-2.5, 2.5]) {
+
+        R.box(std(0x8a5a3a), 0.9, 0.4, 0.8, ax, 0, hz - 0.8);
+
+        R.box(std(0x8a5a3a), 0.9, 0.5, 0.18, ax, 0.4, hz - 0.3);
+
+        R.box(cream, 0.6, 0.12, 0.5, ax, 0.4, hz - 0.85);
+
+        R.collider(0.95, 0.95, 0.85, ax, 0, hz - 0.8);
+    }
+
+    // coffee table with tea cups and a bowl of fruit
+    R.box(wood, 1.1, 0.05, 0.6, 0, 0.42, hz - 1.9);
+
+    for (const sx of [-0.5, 0.5]) for (const sz of [-0.25, 0.25]) R.box(wood, 0.05, 0.42, 0.05, sx, 0, hz - 1.9 + sz);
+
+    R.collider(1.15, 0.5, 0.65, 0, 0, hz - 1.9);
+
+    R.cyl(sheet, 0.1, 0.07, -0.3, 0.47, hz - 1.85);
+
+    R.cyl(sheet, 0.1, 0.07, -0.1, 0.47, hz - 1.95);
+
+    R.cyl(darkWood, 0.28, 0.06, 0.3, 0.47, hz - 1.9);
+
+    for (const [fx, fz, fc] of [[0.26, hz - 1.88, 0xe08a2a], [0.34, hz - 1.92, 0xd8602a], [0.3, hz - 1.84, 0xe8b030]]) R.sph(std(fc), 0.08, fx, 0.56, fz);
+
+    // ------------------------------------------------ the bookshelf (north wall, right of the doorway)
+    const bsx = 1.6, bsz = -hz + 0.22;
+
+    R.box(darkWood, 1.3, 2.0, 0.36, bsx, 0, bsz);
+
+    R.collider(1.3, 2.0, 0.4, bsx, 0, bsz);
+
+    const spines = [0xa84a3a, 0x3a6a4a, 0x3a5a8a, 0xc9a040, 0x7a4a7a, 0x4a8a8a, 0xb07040];
+
+    for (let row = 0; row < 4; row++) {
+
+        R.box(wood, 1.2, 0.03, 0.34, bsx, 0.1 + row * 0.5, bsz + 0.02);
+
+        for (let k = 0; k < 9; k++) {
+
+            R.box(std(spines[(k + row * 3) % spines.length]), 0.11, 0.34 + (k % 3) * 0.04, 0.24, bsx - 0.5 + k * 0.125, 0.13 + row * 0.5, bsz + 0.04);
+        }
+    }
+
+    // ------------------------------------------------ plants in the corners
+    const pot = std(0xa8603a), leaf = std(0x3f8a3f), leaf2 = std(0x5aa050);
+
+    const plant = (x, z, s) => {
+
+        R.cyl(pot, 0.4, 0.34, x, 0, z);
+
+        for (const [ox, oy, oz, d] of [[0, 0.55, 0, 0.5], [0.15, 0.75, 0.05, 0.38], [-0.14, 0.7, -0.08, 0.4], [0.04, 0.95, -0.1, 0.32]]) {
+
+            R.sph(oy > 0.7 ? leaf2 : leaf, d * s, x + ox * s, oy * s + 0.2, z + oz * s);
+        }
+
+        R.collider(0.45, 0.9, 0.45, x, 0, z);
+    };
+
+    plant(-hx + 0.4, hz - 0.45, 1.2);
+
+    plant(hx - 0.4, hz - 0.45, 1.1);
+
+    plant(hx - 0.45, -hz + 0.5, 1.0);
+
+    // a floor lamp beside the sofa
+    R.cyl(iron, 0.3, 0.03, 1.55, 0, hz - 0.35);
+
+    R.cyl(iron, 0.04, 1.5, 1.55, 0, hz - 0.35);
+
+    R.cyl(lampGlow, 0.38, 0.3, 1.55, 1.4, hz - 0.35);
+
+    // ------------------------------------------------ windows with a quiet evening view (south wall)
+    const viewTex = canvasTexture(256, 256, (g, w, h) => {
+
+        const sky = g.createLinearGradient(0, 0, 0, h * 0.7);
+
+        sky.addColorStop(0, "#7aa8d8"); sky.addColorStop(0.6, "#f0c890"); sky.addColorStop(1, "#f8e0b0");
+
+        g.fillStyle = sky; g.fillRect(0, 0, w, h);
+
+        g.fillStyle = "#7a9a6a"; g.beginPath(); g.moveTo(0, h * 0.7); g.quadraticCurveTo(w * 0.3, h * 0.5, w * 0.6, h * 0.72); g.quadraticCurveTo(w * 0.85, h * 0.6, w, h * 0.68); g.lineTo(w, h); g.lineTo(0, h); g.fill();
+
+        g.fillStyle = "#5a8a4a"; g.fillRect(0, h * 0.82, w, h * 0.18);
+
+        g.fillStyle = "#6a4a30"; g.fillRect(w * 0.7, h * 0.55, 8, h * 0.3);
+
+        g.fillStyle = "#3f7a3a"; g.beginPath(); g.arc(w * 0.7 + 4, h * 0.5, 30, 0, 7); g.fill();
+
+        g.fillStyle = "#fff4cc"; g.beginPath(); g.arc(w * 0.25, h * 0.22, 16, 0, 7); g.fill();
+    });
+
+    for (const wx of [-1.3, 3.2]) {
+
+        const view = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ map: viewTex || null, color: viewTex ? 0xffffff : 0xf0d8a0 }));
+
+        view.position.set(wx, 1.75, hz - 0.04);
+
+        view.rotation.y = Math.PI;
+
+        R.group.add(view);
+
+        R.box(darkWood, 1.2, 0.1, 0.08, wx, 2.2, hz - 0.06);
+
+        R.box(darkWood, 1.2, 0.1, 0.08, wx, 1.2, hz - 0.06);
+
+        R.box(darkWood, 0.1, 1.1, 0.08, wx - 0.55, 1.15, hz - 0.06);
+
+        R.box(darkWood, 0.1, 1.1, 0.08, wx + 0.55, 1.15, hz - 0.06);
+
+        R.box(darkWood, 0.04, 1.0, 0.06, wx, 1.2, hz - 0.06);
+
+        R.box(std(0xd8a888), 0.28, 1.35, 0.06, wx - 0.78, 1.0, hz - 0.1);
+
+        R.box(std(0xd8a888), 0.28, 1.35, 0.06, wx + 0.78, 1.0, hz - 0.1);
+    }
+
+    // a string of small warm lights along the south wall
+    const fairy = new THREE.MeshBasicMaterial({ color: 0xffe6a8 });
+
+    for (let i = 0; i < 24; i++) {
+
+        const fx = -4.1 + i * 0.36;
+
+        R._m(U.sph, fairy, 0.07, 0.07, 0.07, fx, 2.8 - Math.sin((i / 23) * Math.PI * 3) * 0.1, hz - 0.1, { keep: true });
+    }
+
+    // ------------------------------------------------ THE LITTLE GAME: a wooden table with a board
+    const gx = 1.9, gz = -0.4;
+
+    R.box(wood, 0.95, 0.06, 0.95, gx, 0.7, gz);
+
+    for (const sx of [-0.4, 0.4]) for (const sz of [-0.4, 0.4]) R.box(wood, 0.06, 0.7, 0.06, gx + sx, 0, gz + sz);
+
+    const boardTex = canvasTexture(256, 256, (g, w, h) => {
+
+        g.fillStyle = "#d8b878"; g.fillRect(0, 0, w, h);
+
+        g.strokeStyle = "#5a3a1a"; g.lineWidth = 5;
+
+        for (let i = 1; i < 3; i++) {
+
+            g.beginPath(); g.moveTo(i * w / 3, 14); g.lineTo(i * w / 3, h - 14); g.stroke();
+
+            g.beginPath(); g.moveTo(14, i * h / 3); g.lineTo(w - 14, i * h / 3); g.stroke();
+        }
+
+        g.strokeStyle = "#8a4a2a"; g.lineWidth = 8; g.strokeRect(4, 4, w - 8, h - 8);
+    });
+
+    R._m(U.pln, new THREE.MeshStandardMaterial({ map: boardTex || null, color: boardTex ? 0xffffff : 0xd8b878, roughness: 0.8 }), 0.7, 0.7, 1, gx, 0.735, gz, { rx: -Math.PI / 2 });
+
+    const coin = std(0xc9a030, { metalness: 0.6, roughness: 0.4 });
+
+    const bangle = std(0x3aa0a0, { transparent: true, opacity: 0.85 });
+
+    R.cyl(coin, 0.09, 0.02, gx - 0.45, 0.735, gz + 0.3);
+
+    R.cyl(coin, 0.09, 0.02, gx - 0.43, 0.755, gz + 0.3);
+
+    R.cyl(bangle, 0.12, 0.016, gx + 0.45, 0.735, gz - 0.3);
+
+    R.cyl(bangle, 0.12, 0.016, gx + 0.45, 0.751, gz - 0.28);
+
+    R.collider(1.0, 0.8, 1.0, gx, 0, gz);
+
+    const gTrig = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+
+    gTrig.scale.set(1.9, 1.4, 1.9);
+
+    gTrig.position.set(ROOM.x + gx, ROOM.y + 0.7, ROOM.z + gz);
+
+    gTrig.visible = false;
+
+    scene.add(gTrig);
+
+    gTrig.userData.getPrompt = () => "Press E - Play noughts and crosses";
+
+    gTrig.userData.interact = () => {
+        // (v23) one line of story about the neat room
+        if (!inventory.flag("room_neat_said")) {
+            inventory.setFlag("room_neat_said");
+            inventory.say("The room is clean and neat because Ramu loved it this way. He loved drawing and playing board games.");
+        }
+        openRoomGame();
+    };
+
+    interaction.add(gTrig);
+
+    // ------------------------------------------------ warm light: steady bulbs + soft lamps (no flicker, ever)
+    bulb(R, 0, 0, false, "M", { y: 2.9, top: 3.3, color: 0xffe8c0, light: 0xffdca0, steady: true });
+
+    bulb(R, bx + 1.2, bz + 1.0, false, "M", { y: 1.2, top: 3.3, color: 0xffd8a0, light: 0xffc890, steady: true });
+
+    const roomLights = [];
+
+    const warm = (x, y, z, inten, dist) => {
+
+        const l = new THREE.PointLight(0xffdca8, 0, dist, 2);
+
+        l.position.set(ROOM.x + x, ROOM.y + y, ROOM.z + z);
+
+        scene.add(l);
+
+        roomLights.push({ l, inten });
+    };
+
+    warm(0, 2.6, 0, 1.5, 11);
+
+    warm(-2.8, 1.5, 0.6, 0.9, 7);
+
+    if (!PHONE) { warm(2.4, 1.6, 2.2, 0.8, 7); warm(0, 1.8, -2.6, 0.6, 6); }
+
+    // the lights only exist for you while you are down here (so no glow leaks up into the graveyard)
+    frameHooks.push(() => {
+
+        const p = getPlayer();
+
+        const inRoom = !!p && p.pos.y < -1.5 && p.pos.x < -15;
+
+        for (const r of roomLights) r.l.intensity += ((inRoom ? r.inten : 0) - r.l.intensity) * 0.15;
+    });
 
     R.finish();
 
@@ -637,36 +863,6 @@ export function buildMystery(scene, cs, interaction) {
 
     interaction.add(trig);
 
-    // ---- the way back: a plain door in the south wall of the room ----
-    const exitFrame = new THREE.Mesh(U.box, darkWood);
-
-    exitFrame.scale.set(1.0, 2.1, 0.1);
-
-    exitFrame.position.set(ROOM.x, ROOM.y + 1.05, ROOM.z + hz - 0.04);
-
-    scene.add(exitFrame);
-
-    const exitTrig = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-
-    exitTrig.scale.set(1.4, 2.2, 1.2);
-
-    exitTrig.position.set(ROOM.x, ROOM.y + 1.1, ROOM.z + hz - 0.6);
-
-    exitTrig.visible = false;
-
-    scene.add(exitTrig);
-
-    exitTrig.userData.getPrompt = () => (done ? "" : "Press E - Go back to the hostel");
-
-    exitTrig.userData.interact = () => {
-
-        if (done) return;
-
-        events.emit("leave-room");
-    };
-
-    interaction.add(exitTrig);
-
     inventory.resetHooks.push(() => {
 
         done = false;
@@ -682,25 +878,29 @@ export function buildMystery(scene, cs, interaction) {
 }
 
 // ======================================================
-// THE SECRET DOOR in the mess hall  (hidden until the letter is found)
+// THE HIDDEN STONE DOOR IN THE GRAVEYARD  +  THE STAIRS DOWN TO THE ROOM
+//
+//   world layout (x / z, y = height):
+//     - a small stone hood (a little tomb house) over flight A, door facing south
+//     - flight A : 15 steps down, x -22.6..-21.0, walking north (-z), top at the gate (z -4.2)
+//     - landing  : y -3.0, z -10.0..-8.4
+//     - flight B : 15 steps down, x -20.8..-19.2, walking south (+z) to y -6.0
+//     - passage  : z -4.2..-2.8, then the doorway in the north wall of the room
+//   0.2 rise, 0.28 run: the same kind of stairs as the hostel's own.
 // ======================================================
-export function addSecretDoor(R) {
+export function addGraveEntrance(R, cover) {
 
-    const darkWood = new THREE.MeshStandardMaterial({ color: 0x2e1f14, roughness: 1 });
+    const cs = R.cs;
 
-    const doorWood = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 1 });
 
-    const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const stoneDark = new THREE.MeshStandardMaterial({ color: 0x4a4740, roughness: 1 });
 
-    const glow = new THREE.MeshBasicMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.0, depthWrite: false });
+    const stepM = new THREE.MeshStandardMaterial({ color: 0x77736a, roughness: 1 });
 
-    const hidden = new THREE.Group();
+    const ironM = new THREE.MeshStandardMaterial({ color: 0x2b2824, roughness: 0.6, metalness: 0.6 });
 
-    hidden.position.set(DOOR.x, 0, DOOR.z);
-
-    R.group.add(hidden);
-
-    const box = (mat, w, h, d, x, y, z) => {
+    const mk = (mat, w, h, d, x, y, z, parent) => {
 
         const o = new THREE.Mesh(U.box, mat);
 
@@ -708,394 +908,231 @@ export function addSecretDoor(R) {
 
         o.position.set(x, y, z);
 
-        hidden.add(o);
+        (parent || R.group).add(o);
 
         return o;
     };
 
-    // frame + the black doorway (in the wall plane) + a pale light leaking out
-    box(darkWood, 0.12, 2.2, 0.2, -0.56, 1.1, 0.1);
+    const SD = 0.28, N = 15, RISE = 0.2;
 
-    box(darkWood, 0.12, 2.2, 0.2, 0.56, 1.1, 0.1);
+    const E = ENTRANCE;
 
-    box(darkWood, 1.24, 0.12, 0.2, 0, 2.26, 0.1);
+    const ax = (E.x0 + E.x1) / 2, bx = -20.0;
 
-    box(black, 1.0, 2.1, 0.02, 0, 1.05, 0.02);
+    // ---------- the stairs (they exist from the start, far under the ground and covered) ----------
+    for (let i = 0; i < N; i++) {
 
-    box(glow, 0.9, 2.0, 0.02, 0, 1.05, 0.05);
+        const top = -RISE * (i + 1), h = top + 3.2;
 
-    // the door leaf, hinged on the left, swings into the hall
-    const pivot = new THREE.Group();
+        const s = mk(stepM, 1.6, h, SD, ax, -3.2 + h / 2, E.z1 - SD * (i + 0.5));
 
-    pivot.position.set(-0.5, 0, 0.14);
+        s.userData.isStair = true;
 
-    hidden.add(pivot);
+        cs.add(s);
+    }
 
-    const leaf = new THREE.Mesh(U.box, doorWood);
+    for (let i = 0; i < N; i++) {
 
-    leaf.scale.set(1.0, 2.1, 0.06);
+        const top = -3.0 - RISE * (i + 1), h = top + 6.2;
 
-    leaf.position.set(0.5, 1.05, 0);
+        const s = mk(stepM, 1.6, h, SD, bx, -6.2 + h / 2, E.z0 + SD * (i + 0.5));
 
-    pivot.add(leaf);
+        s.userData.isStair = true;
 
-    const knob = new THREE.Mesh(U.sph, new THREE.MeshStandardMaterial({ color: 0x9a8a50, metalness: 0.7, roughness: 0.4 }));
+        cs.add(s);
+    }
 
-    knob.scale.set(0.07, 0.07, 0.07);
+    // landing + passage floors
+    mk(stoneDark, 3.4, 0.2, 1.6, -20.9, -3.1, -9.2);
 
-    knob.position.set(0.88, 1.0, 0.06);
+    cs.platforms.push({ x0: -22.6, x1: -19.2, z0: -10.0, z1: -8.4, y: -3.0 });
 
-    pivot.add(knob);
+    mk(stoneDark, 1.6, 0.2, 1.5, bx, -6.1, -3.55);
 
-    hidden.visible = false;
+    cs.platforms.push({ x0: -20.8, x1: -19.2, z0: -4.2, z1: -2.8, y: -6.0 });
 
-    // the trigger (added to the interaction list only while the door is there)
-    const trig = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    // underground walls and ceiling (solid)
+    const solid = (mat, w, h, d, x, y, z) => { const o = mk(mat, w, h, d, x, y, z); cs.add(o); return o; };
 
-    trig.scale.set(1.4, 2.2, 1.2);
+    solid(stoneDark, 0.2, 6.1, 6.0, -22.7, -3.15, -7.1);        // west wall
 
-    trig.position.set(DOOR.x, 1.1, DOOR.z + 0.6);
+    solid(stoneDark, 0.2, 6.1, 7.4, -19.1, -3.15, -6.4);        // east wall
 
-    trig.visible = false;
+    solid(stoneDark, 3.8, 6.1, 0.2, -20.9, -3.15, -10.1);       // north wall
 
-    R.group.add(trig);
+    solid(stoneDark, 0.2, 6.1, 4.2, -20.9, -3.15, -6.3);        // wall between the two flights
 
-    let listed = false;
+    solid(stoneDark, 0.2, 6.1, 1.4, -20.9, -3.15, -3.5);        // passage, west side
 
-    const list = (on) => {
+    solid(stoneDark, 3.8, 0.2, 1.5, -20.9, -0.2, -9.35);        // ceiling over the landing
 
-        const arr = R.interaction.interactableObjects;
+    solid(stoneDark, 1.8, 0.2, 5.8, -19.9, -0.2, -5.7);         // ceiling over flight B and the passage
 
-        if (on && !listed) { R.interaction.add(trig); listed = true; }
+    // lights on the way down (steady, warm)
+    bulb(R, ax, -6.6, false, "Y", { y: 1.6, top: 2.55, color: 0xffc070, light: 0xffaa55 });
 
-        if (!on && listed) {
+    bulb(R, ax, -7.4, false, "M", { y: 0.6, top: 2.55, color: 0xffd8a0, light: 0xffc880, steady: true });
 
-            const i = arr.indexOf(trig);
+    bulb(R, -20.9, -9.2, false, "M", { y: -1.3, top: -0.3, color: 0xffd8a0, light: 0xffc880, steady: true });
 
-            if (i >= 0) arr.splice(i, 1);
+    bulb(R, bx, -6.3, false, "M", { y: -1.6, top: -0.3, color: 0xffd8a0, light: 0xffc880, steady: true });
 
-            listed = false;
-        }
+    bulb(R, bx, -3.6, false, "M", { y: -3.4, top: -0.3, color: 0xffd8a0, light: 0xffc880, steady: true });
+
+    // ---------- (v23) the entrance is a flat CELLAR DOOR lying in the ground: two heavy plank leaves with iron straps ----------
+    const hood = new THREE.Group();
+    R.group.add(hood);
+    hood.visible = false;
+    hood.position.y = -3.6;
+    const hw = [];                                   // (no walls: the door lies flat on the ground)
+    const zc = (E.z0 + E.z1) / 2, zl = E.z1 - E.z0;
+    const woodM = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 });
+    const woodM2 = new THREE.MeshStandardMaterial({ color: 0x3a2a1d, roughness: 1 });
+    // a low stone kerb round the opening
+    mk(stoneDark, 0.28, 0.14, zl + 0.5, E.x0 - 0.14, 0.07, zc, hood);
+    mk(stoneDark, 0.28, 0.14, zl + 0.5, E.x1 + 0.14, 0.07, zc, hood);
+    mk(stoneDark, E.x1 - E.x0 + 0.56, 0.14, 0.28, ax, 0.07, E.z1 + 0.14, hood);
+    mk(stoneDark, E.x1 - E.x0 + 0.56, 0.14, 0.28, ax, 0.07, E.z0 - 0.14, hood);
+    // a lantern on a short iron post beside it and a faint beam of warm light
+    const lanternM = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
+    mk(ironM, 0.06, 1.2, 0.06, E.x1 + 0.7, 0.6, E.z1 + 0.5, hood);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), lanternM);
+    lantern.position.set(E.x1 + 0.7, 1.3, E.z1 + 0.5);
+    hood.add(lantern);
+    const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.2, 0.9, 6, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
+    );
+    beam.position.set(ax, 3.2, zc);
+    hood.add(beam);
+    // the two leaves, hinged on the long outer edges; they lift up and fall back when opened
+    const leaf = (hingeX, dir) => {
+        const g = new THREE.Group();
+        g.position.set(hingeX, 0.16, zc);
+        hood.add(g);
+        const W = (E.x1 - E.x0) / 2 + 0.12;
+        mk(woodM, W, 0.09, zl + 0.3, dir * W / 2, 0, 0, g);
+        for (let i = 0; i < 5; i++) mk(woodM2, 0.02, 0.095, zl + 0.3, dir * (0.1 + i * (W - 0.2) / 4), 0.003, 0, g);
+        for (const dz of [-zl * 0.36, 0, zl * 0.36]) mk(ironM, W, 0.03, 0.12, dir * W / 2, 0.06, dz, g);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 6, 14), ironM);
+        ring.position.set(dir * (W - 0.12), 0.1, zl * 0.1);
+        ring.rotation.x = Math.PI / 2;
+        g.add(ring);
+        return g;
+    };
+    const leafL = leaf(E.x0 - 0.06, 1), leafR = leaf(E.x1 + 0.06, -1);
+    // invisible blockers: hood walls + the shut gate (added only after the reveal is finished)
+    const gateBlock = new THREE.Mesh(U.box, new THREE.MeshBasicMaterial());
+
+gateBlock.scale.set(1.7, 2.2, E.z1 - E.z0 + 0.3);
+    gateBlock.position.set(ax, 1.1, (E.z0 + E.z1) / 2);
+
+    gateBlock.visible = false;
+
+    R.group.add(gateBlock);
+
+    const hole = { x0: E.x0, x1: E.x1, z0: E.z0, z1: E.z1, on: false };
+
+    cs.holes.push(hole);
+
+    const csAdd = (o) => { cs._boxCache.delete(o); if (!cs.objects.includes(o)) cs.add(o); };
+
+    const csRemove = (o) => {
+
+        const i = cs.objects.indexOf(o);
+
+        if (i >= 0) cs.objects.splice(i, 1);
+
+        cs._boxCache.delete(o);
     };
 
-    let going = false;
+    let revealed = false, gateOpen = false;
 
-    trig.userData.getPrompt = () => (inventory.has("ramu_letter") || inventory.flag("room_entered")
-        ? "Press E - Go through the door"
-        : "Press E - The hidden door (it will not open yet)");
+    const finishReveal = () => {
 
-    trig.userData.interact = () => {
+        hole.on = true;
 
-        if (going) return;
+        for (const w of hw) { w.updateWorldMatrix(true, false); csAdd(w); }
 
-        // the room opens only for the one who carries his letter
-        if (!inventory.has("ramu_letter") && !inventory.flag("room_entered")) {
+        if (!gateOpen) { gateBlock.updateWorldMatrix(true, false); csAdd(gateBlock); }
+    };
 
-            audio.doorLocked();
+    const revealNow = (animate) => {
 
-            inventory.say("The door is cold and will not open.\nIt waits for Ramu's letter: sewn inside the swing seat, in the yard.\n(Use the rusty blade.)", 6);
+        if (revealed) return;
+
+        revealed = true;
+
+        inventory.setFlag("grave_open");
+
+        hood.visible = true;
+
+        const p = getPlayer();
+
+        // never leave the player standing where the stone house comes up
+        if (p && p.pos.y > -1 && p.pos.x > -23.2 && p.pos.x < -20.4 && p.pos.z > -9 && p.pos.z < -3.4) {
+
+            p.pos.z = -2.6;
+
+            p.camera.position.copy(p.pos);
+        }
+
+        if (!animate) {
+
+            hood.position.y = 0;
+
+            if (cover) cover.visible = false;
+
+            finishReveal();
 
             return;
         }
 
-        going = true;
+        // the discovery: the ground shakes, the earth gives way, a stone house rises
+        audio.play("slam", { vol: 1.0, send: 0.5 });
 
-        audio.puzzle("tick");
+        setTimeout(() => audio.play("thud", { vol: 1.1, send: 0.4 }), 700);
 
-        inventory.say("You step through the door...", 2);
+        setTimeout(() => audio.play("creak_3", { vol: 0.8, send: 0.5 }), 1600);
 
-        fade(1, 1000);
+        if (p) {
 
-        setTimeout(() => {
+            const d = Math.hypot(p.pos.x - ax, p.pos.z + 6.3);
 
-            const p = getPlayer();
-
-            p.pos.set(ROOM.x + 0.2, ROOM.y + 1.7, ROOM.z + 2.2);
-
-            p.camY = p.pos.y;
-
-            p.yaw = 0;
-
-            p.pitch = 0;
-
-            p.verticalVelocity = 0;
-
-            p.grounded = true;
-
-            p._airTop = null;
-
-            p.fatalFall = 0;
-
-            p.hidden = false;
-
-            p.anim = null;
-
-            for (const k in p.keys) p.keys[k] = false;
-
-            p.camera.position.copy(p.pos);
-
-            inventory.setFlag("room_entered");
-
-            events.emit("hidden-room");
-
-            story.refresh();
-
-            fade(0, 1400);
-
-            setTimeout(() => {
-
-                audio.play("slam", { vol: 0.9, send: 0.3 });
-
-                inventory.say("The door shuts behind you. In this room, the hostel is quiet.", 4);
-
-                going = false;
-
-            }, 900);
-
-        }, 1100);
-    };
-
-    const show = (animate) => {
-
-        hidden.visible = true;
-
-        list(true);
-
-        if (animate) {
-
-            tween(pivot, "rotation.y", 1.25, 1800);
-
-            const t0 = performance.now();
-
-            const f = () => {
-
-                const k = Math.min(1, (performance.now() - t0) / 1800);
-
-                glow.opacity = 0.35 * k;
-
-                if (k < 1) requestAnimationFrame(f);
-            };
-
-            f();
+            p.shakeAmt = Math.max(p.shakeAmt || 0, d < 50 ? 0.9 : 0.35);
         }
-        else {
 
-            pivot.rotation.y = 1.25;
+        if (cover) tween(cover, "position.y", -2.5, 1500);
 
-            glow.opacity = 0.35;
-        }
+        setTimeout(() => { if (cover) cover.visible = false; }, 1550);
+
+        tween(hood, "position.y", 0, 3600, finishReveal);
     };
 
-    const sync = () => {
+    const openGate = () => {
 
-        going = false;
+        if (!revealed || gateOpen) return;
 
-        // (once it has appeared it stays: Continue must never lock you out of the ending)
-        const all = ALL.every((id) => story.solved(id));
+        gateOpen = true;
 
-        if (inventory.flag("door_revealed") || all) show(false);
-        else {
+        inventory.setFlag("grave_gate_open");
 
-            hidden.visible = false;
+        audio.play("creak_3", { vol: 1.0, send: 0.4 });
 
-            list(false);
+tween(leafL, "rotation.z", 1.85, 1400);
+        tween(leafR, "rotation.z", -1.85, 1400);
 
-            pivot.rotation.y = 0;
+        setTimeout(() => csRemove(gateBlock), 500);
 
-            glow.opacity = 0;
-        }
+inventory.say("The heavy door lifts and falls open. Stone steps lead down, and a warm light waits at the bottom.", 5);
     };
 
-    // back out of Ramu's room into the mess hall
-    events.on("leave-room", () => {
-
-        if (going) return;
-
-        going = true;
-
-        fade(1, 800);
-
-        setTimeout(() => {
-
-            const p = getPlayer();
-
-            p.pos.set(DOOR.x, 1.7, DOOR.z + 1.4);
-
-            p.camY = p.pos.y;
-
-            p.yaw = Math.PI;
-
-            p.pitch = 0;
-
-            p.verticalVelocity = 0;
-
-            p.grounded = true;
-
-            p._airTop = null;
-
-            p.fatalFall = 0;
-
-            for (const k in p.keys) p.keys[k] = false;
-
-            p.camera.position.copy(p.pos);
-
-            events.emit("hostel-again");
-
-            fade(0, 1000);
-
-            setTimeout(() => { going = false; }, 600);
-
-        }, 900);
-    });
-
-    // the story says: the door appears now
-    events.on("reveal-door", () => {
-
-        inventory.setFlag("door_revealed");
-
-        audio.play("slam", { vol: 1.0, send: 0.3 });
-
-        audio.puzzle("thunk");
-
-        audio.play("creak_3", { vol: 0.9, send: 0.3, t: 0.8 });
-
-        show(true);
-    });
-
-    inventory.resetHooks.push(sync);
-
-    sync();
-
-    // help for testing (browser console, F12):
-    //   hhReveal()  - make the secret door appear now (as if the letter was found)
-    //   hhRoom()    - go through the door straight away
-    if (typeof window !== "undefined") {
-
-        window.hhReveal = () => { events.emit("reveal-door"); return "the secret door is there now (mess hall, north wall, opposite the bookcase)"; };
-
-        window.hhRoom = () => { events.emit("reveal-door"); trig.userData.interact(); return "going to Ramu's room..."; };
-    }
-}
-
-
-// ======================================================
-// THE CRYPT HATCH in the graveyard  (the way down to Ramu's room)
-//
-//   - a heavy stone hatch in the middle of the graveyard, chained and padlocked
-//   - it stays SEALED until every puzzle is solved: then the chains fall away, the slab
-//     lifts open and a red light climbs out of the dark steps
-//   - E on it brings you down into Ramu's room (and "leave" brings you back up here)
-// ======================================================
-export const CRYPT = { x: -21.0, z: -8.7 };
-
-export function addCrypt(R) {
-
-    const stone = new THREE.MeshStandardMaterial({ color: 0x5d5b55, roughness: 1 });
-
-    const frameM = new THREE.MeshStandardMaterial({ color: 0x35332f, roughness: 1 });
-
-    const iron = new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 0.6, metalness: 0.6 });
-
-    const rust = new THREE.MeshStandardMaterial({ color: 0x6b3a20, roughness: 0.8, metalness: 0.4 });
-
-    const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
-
-    const glow = new THREE.MeshBasicMaterial({ color: 0xff3a22, transparent: true, opacity: 0, depthWrite: false });
-
-    const g = new THREE.Group();
-
-    g.position.set(CRYPT.x, 0, CRYPT.z);
-
-    R.group.add(g);
-
-    const box = (mat, w, h, d, x, y, z, parent) => {
-
-        const o = new THREE.Mesh(U.box, mat);
-
-        o.scale.set(w, h, d);
-
-        o.position.set(x, y, z);
-
-        (parent || g).add(o);
-
-        return o;
-    };
-
-    // stone frame round the opening
-    box(frameM, 2.0, 0.18, 0.24, 0, 0.09, -0.88);
-    box(frameM, 2.0, 0.18, 0.24, 0, 0.09, 0.88);
-    box(frameM, 0.24, 0.18, 1.52, -0.88, 0.09, 0);
-    box(frameM, 0.24, 0.18, 1.52, 0.88, 0.09, 0);
-
-    // the dark pit with steps that sink into the black
-    box(black, 1.52, 0.02, 1.52, 0, 0.1, 0);
-
-    [0x4a443d, 0x37322d, 0x24201d, 0x120f0d].forEach((c, i) => {
-
-        box(new THREE.MeshBasicMaterial({ color: c }), 1.2, 0.01, 0.3, 0, 0.112 + i * 0.001, -0.5 + i * 0.32);
-    });
-
-    // red light that climbs out when it opens
-    const gl = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), glow);
-
-    gl.rotation.x = -Math.PI / 2;
-
-    gl.position.set(0, 0.125, 0);
-
-    g.add(gl);
-
-    const light = new THREE.PointLight(0xff3a22, 0, 7, 2);
-
-    light.position.set(0, 0.5, 0);
-
-    g.add(light);
-
-    // the stone slab, hinged on its west edge
-    const pivot = new THREE.Group();
-
-    pivot.position.set(-0.76, 0.18, 0);
-
-    g.add(pivot);
-
-    box(stone, 1.52, 0.14, 1.5, 0.76, 0.07, 0, pivot);
-
-    // a carved cross + an iron ring on the slab
-    box(frameM, 0.1, 0.02, 0.9, 0.76, 0.15, 0, pivot);
-    box(frameM, 0.6, 0.02, 0.1, 0.76, 0.15, -0.12, pivot);
-
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.02, 6, 14), iron);
-
-    ring.rotation.x = Math.PI / 2;
-
-    ring.position.set(1.25, 0.17, 0);
-
-    pivot.add(ring);
-
-    // chains and a padlock while it is sealed
-    const chains = new THREE.Group();
-
-    g.add(chains);
-
-    for (const a of [0.785, -0.785]) {
-
-        const c = box(iron, 2.3, 0.05, 0.07, 0, 0.27, 0, chains);
-
-        c.rotation.y = a;
-    }
-
-    box(rust, 0.2, 0.18, 0.1, 0, 0.3, 0, chains);
-
-    for (const z of [-0.5, 0.5]) box(iron, 1.9, 0.04, 0.06, 0, 0.255, z, chains);
-
-    // solid, so nobody walks over the hole
-    R.collider(1.9, 0.7, 1.9, CRYPT.x, 0, CRYPT.z);
-
-    // the trigger
+    // the gate trigger (E)
     const trig = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
 
-    trig.scale.set(2.4, 1.2, 2.4);
+    trig.scale.set(2.6, 2.2, 1.6);
 
-    trig.position.set(CRYPT.x, 0.5, CRYPT.z);
+trig.position.set(ax, 1.1, E.z1 + 0.4);
 
     trig.visible = false;
 
@@ -1103,370 +1140,123 @@ export function addCrypt(R) {
 
     if (R.interaction) R.interaction.add(trig);
 
-    const letterOk = () => inventory.has("ramu_letter") || inventory.flag("room_entered");
-
-    // the hatch is CLOSED until you break it open with the shovel
-    const opened = () => inventory.flag("crypt_broken");
-
-    let going = false;
-
-    // ---- the shovel, standing against a gravestone near the hatch ----
-    const makeShovel = () => {
-
-        const sg = new THREE.Group();
-
-        const wood = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.25, 8), new THREE.MeshStandardMaterial({ color: 0x6a4a2a, roughness: 1 }));
-
-        wood.position.y = 0.62;
-
-        sg.add(wood);
-
-        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.04), new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 1 }));
-
-        grip.position.y = 1.25;
-
-        sg.add(grip);
-
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.02), new THREE.MeshStandardMaterial({ color: 0x5c5650, roughness: 0.7, metalness: 0.6 }));
-
-        blade.position.y = -0.1;
-
-        sg.add(blade);
-
-        return sg;
+trig.userData.getPrompt = () => (!revealed || gateOpen ? "" : "Press E - Open the old cellar door");
+    trig.userData.interact = () => {
+        // (v23) it opens only once you hold Ramu's letter
+        if (!inventory.has("ramu_letter") && !inventory.flag("letter_found")) {
+            inventory.say("The old cellar door will not move. Something heavy holds it from below. Ramu's letter must come first.", 5);
+            return;
+        }
+        openGate();
     };
 
-    const shovel = makeShovel();
+    // back to the start state (new game) / forward to the saved state (loaded game)
+    const sync = () => {
 
-    shovel.position.set(CRYPT.x + 1.7, 0.1, CRYPT.z - 1.1);
+        if (inventory.flag("grave_open") || inventory.flag("story4_shown")) {
 
-    shovel.rotation.set(0.0, 0.4, 0.28);
+            if (!revealed) revealNow(false);
 
-    R.group.add(shovel);
+            if (inventory.flag("grave_gate_open") && !gateOpen) {
 
-    const sTrig = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+                gateOpen = true;
 
-    sTrig.scale.set(1.0, 1.6, 1.0);
+leafL.rotation.z = 1.85;
+                leafR.rotation.z = -1.85;
 
-    sTrig.position.set(CRYPT.x + 1.7, 0.8, CRYPT.z - 1.1);
+                csRemove(gateBlock);
+            }
 
-    sTrig.visible = false;
+            return;
+        }
 
-    R.group.add(sTrig);
+        revealed = false;
 
-    if (R.interaction) R.interaction.add(sTrig);
+        gateOpen = false;
 
-    sTrig.userData.getPrompt = () => "Press E - Take the old shovel";
+        hole.on = false;
 
-    sTrig.userData.interact = () => {
+        hood.visible = false;
 
-        if (inventory.has("shovel")) return;
+        hood.position.y = -3.6;
 
-        inventory.add("shovel");
+leafL.rotation.z = 0;
+        leafR.rotation.z = 0;
 
-        shovel.visible = false;
+        if (cover) { cover.visible = true; cover.position.y = -0.04; }
 
-        sTrig.visible = false;
+        for (const w of hw) csRemove(w);
 
-        const arr = R.interaction.interactableObjects, i = arr.indexOf(sTrig);
-
-        if (i >= 0) arr.splice(i, 1);
-
-        audio.paper();
-
-        inventory.say("An old grave-digger's shovel. Heavy enough to break a rusted lock.", 4);
+        csRemove(gateBlock);
     };
 
-    // after loading a save: the shovel is only in the world until you take it
-    const syncShovel = () => {
+    inventory.resetHooks.push(sync);
 
-        const has = inventory.has("shovel") || inventory.flag("crypt_broken");
+    events.on("reveal-grave", () => revealNow(true));
 
-        shovel.visible = !has;
+    sync();
 
-        const arr = R.interaction.interactableObjects, i = arr.indexOf(sTrig);
+    // ---------- while you are down here: no ghost, calm.  Back up: the hostel is as it was ----------
+    let below = false, announced = false;
 
-        if (has && i >= 0) arr.splice(i, 1);
-
-        if (!has && i < 0) R.interaction.add(sTrig);
-    };
-
-    trig.userData.getPrompt = () => {
-
-        if (opened()) return letterOk() ? "Press E - Go down into the crypt" : "Press E - The way down is open (a last lock holds the stairs)";
-
-        if (inventory.has("shovel") && letterOk()) return "Press E - Hit the hatch with the shovel";
-
-        return "Press E - The crypt hatch is chained shut";
-    };
-
-    // swing the shovel: a held shovel on screen, the camera dips with every blow
-    const swing = async (hits) => {
+    frameHooks.push(() => {
 
         const p = getPlayer();
 
-        const held = makeShovel();
+        if (!p) return;
 
-        held.scale.setScalar(0.7);
+        // THE REVEAL FOLLOWS YOUR PROGRESS: as soon as chapter 3 is done (flag story4_shown) the
+        // entrance appears - whether the story pages ran, you loaded a save, or the flag was
+        // set quietly by a refresh.  (It waits until no story page / reading screen is open.)
+        if (!revealed && inventory.flag("story4_shown") && document.body.classList.contains("playing") && !story.busy && !inventory.reading) {
 
-        held.position.set(0.3, -0.35, -0.55);
+            revealNow(true);
 
-        held.rotation.set(0.5, 0.2, 0.5);
+            if (!announced) {
 
-        p.camera.add(held);
+                announced = true;
 
-        if (p.camera.parent === null && R.group.parent) R.group.parent.add(p.camera);
-
-        const z0 = g.position.x;
-
-        for (let i = 0; i < hits; i++) {
-
-            const pitch0 = p.pitch;
-
-            for (let k = 0; k < 6; k++) { held.rotation.x = 0.5 - k * 0.2; p.pitch = pitch0 + k * 0.05; await sleep(24); }
-
-            for (let k = 0; k < 4; k++) { held.rotation.x = -0.7 + k * 0.45; p.pitch = pitch0 - 0.1 * k; await sleep(18); }
-
-            audio.play("thud", { vol: 1.2, send: 0.3 });
-
-            audio.lockHit(i + 1);
-
-            for (let k = 0; k < 8; k++) { g.position.x = CRYPT.x + (k % 2 ? 0.03 : -0.03); await sleep(30); }
-
-            g.position.x = CRYPT.x;
-
-            p.pitch = pitch0;
-
-            held.rotation.set(0.5, 0.2, 0.5);
-
-            await sleep(380);
-        }
-
-        p.camera.remove(held);
-    };
-
-    trig.userData.interact = async () => {
-
-        if (going) return;
-
-        if (!opened()) {
-
-            if (!inventory.has("shovel") || !letterOk()) {
-
-                audio.doorLocked();
-
-                if (!letterOk()) inventory.say("Heavy chains and an iron padlock hold the stone hatch shut.\nSomething of Ramu's must be found first: his letter, sewn inside the swing seat in the yard.\n(Use the rusty blade.)", 6);
-                else inventory.say("The hatch is chained shut and the padlock is rusted solid.\nSomething heavy could break it... there was a shovel near the graves.", 5);
-
-                return;
+                setTimeout(() => inventory.say("Something heavy shifted behind the hostel, in the old graveyard.", 6), 1200);
             }
-
-            // you have the letter and the shovel: break it open
-            going = true;
-
-            inventory.say("You raise the shovel...", 1.4);
-
-            await swing(3);
-
-            chains.visible = false;
-
-            inventory.setFlag("crypt_broken");
-
-            audio.play("slam", { vol: 1.1, send: 0.3 });
-
-            audio.puzzle("thunk");
-
-            audio.play("creak_3", { vol: 0.9, send: 0.3, t: 0.6 });
-
-            show(true);
-
-            inventory.say("The chains snap. The stone hatch breaks open and a red glow climbs out of the dark.", 4.5);
-
-            going = false;
-
-            return;
         }
 
-        if (!letterOk()) {
+        const now = p.pos.y < -1.5 && p.pos.x < -15;
 
-            audio.doorLocked();
+        if (now && !below) {
 
-            inventory.say("The way down is open, but a last lock holds the stairs.\nIt waits for Ramu's letter: sewn inside the swing seat, in the yard.\n(Use the rusty blade.)", 6);
-
-            return;
-        }
-
-        going = true;
-
-        audio.puzzle("tick");
-
-        inventory.say("You step down into the dark...", 2);
-
-        fade(1, 1000);
-
-        setTimeout(() => {
-
-            const p = getPlayer();
-
-            p.pos.set(ROOM.x + 0.2, ROOM.y + 1.7, ROOM.z + 2.2);
-
-            p.camY = p.pos.y;
-
-            p.yaw = 0;
-
-            p.pitch = 0;
-
-            p.verticalVelocity = 0;
-
-            p.grounded = true;
-
-            p._airTop = null;
-
-            p.fatalFall = 0;
-
-            p.hidden = false;
-
-            p.anim = null;
-
-            for (const k in p.keys) p.keys[k] = false;
-
-            p.camera.position.copy(p.pos);
+            below = true;
 
             inventory.setFlag("room_entered");
 
             events.emit("hidden-room");
 
             story.refresh();
-
-            fade(0, 1400);
-
-            setTimeout(() => {
-
-                audio.play("slam", { vol: 0.9, send: 0.3 });
-
-                inventory.say("The hatch grinds shut above you. Down here, the hostel is quiet.", 4);
-
-                going = false;
-
-            }, 900);
-
-        }, 1100);
-    };
-
-    const show = (animate) => {
-
-        chains.visible = false;
-
-        if (animate) {
-
-            tween(pivot, "rotation.z", 1.75, 2200);
-
-            const t0 = performance.now();
-
-            const f = () => {
-
-                const k = Math.min(1, (performance.now() - t0) / 2200);
-
-                glow.opacity = 0.4 * k;
-
-                light.intensity = 1.6 * k;
-
-                if (k < 1) requestAnimationFrame(f);
-            };
-
-            f();
         }
-        else {
+        else if (!now && below) {
 
-            pivot.rotation.z = 1.75;
-
-            glow.opacity = 0.4;
-
-            light.intensity = 1.6;
-        }
-    };
-
-    const sync = () => {
-
-        going = false;
-
-        if (opened()) show(false);
-        else {
-
-            chains.visible = true;
-
-            pivot.rotation.z = 0;
-
-            glow.opacity = 0;
-
-            light.intensity = 0;
-        }
-    };
-
-    // back up out of Ramu's room into the graveyard
-    events.on("leave-room", () => {
-
-        if (going) return;
-
-        going = true;
-
-        fade(1, 800);
-
-        setTimeout(() => {
-
-            const p = getPlayer();
-
-            p.pos.set(CRYPT.x, 1.7, CRYPT.z + 2.4);
-
-            p.camY = p.pos.y;
-
-            p.yaw = 0;
-
-            p.pitch = 0;
-
-            p.verticalVelocity = 0;
-
-            p.grounded = true;
-
-            p._airTop = null;
-
-            p.fatalFall = 0;
-
-            for (const k in p.keys) p.keys[k] = false;
-
-            p.camera.position.copy(p.pos);
+            below = false;
 
             events.emit("hostel-again");
-
-            fade(0, 1000);
-
-            setTimeout(() => { going = false; }, 600);
-
-        }, 900);
+        }
     });
-
-    // the story says: something under the graves stirs (the hatch itself stays chained shut until it is broken)
-    events.on("reveal-door", () => {
-
-        inventory.setFlag("door_revealed");
-
-        audio.play("slam", { vol: 0.8, send: 0.5 });
-
-        audio.puzzle("thunk");
-    });
-
-    inventory.resetHooks.push(sync);
-
-    inventory.resetHooks.push(syncShovel);
-
-    sync();
-
-    syncShovel();
 
     if (typeof window !== "undefined") {
 
-        window.hhReveal = () => { events.emit("reveal-door"); return "(the hatch only opens when you break it with the shovel)"; };
+        // (for testing in the console)  hhReveal() makes the entrance appear
+        window.hhReveal = () => { events.emit("reveal-grave"); return "the ground shakes..."; };
 
-        window.hhRoom = () => { events.emit("reveal-door"); inventory.setFlag("crypt_broken"); show(false); trig.userData.interact(); return "going down to Ramu's room..."; };
+        // (for testing) hhRoom() makes the entrance appear and puts you in front of the gate
+        window.hhRoom = () => {
+
+            inventory.setFlag("story4_shown");
+
+            revealNow(false);
+
+            const p = getPlayer();
+
+            if (p) { p.pos.set(-21.8, 1.7, -2.4); p.camera.position.copy(p.pos); }
+
+            return "you are at the entrance of the hidden room";
+        };
     }
 }

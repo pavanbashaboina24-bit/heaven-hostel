@@ -911,6 +911,193 @@ export class Rope {
     }
 }
 
+// ======================================================
+// RAMU'S HAIR (final ending) - from the reference picture:
+//   a short textured crop.  Back and sides are cut short and fade down to a clean nape,
+//   the top is longer and tousled, brushed round a crown swirl, and a fringe falls forward
+//   over the forehead (it stops above the eyebrows).
+//   Built to sit on the model's head bone (bone-local units): no gaps, looks right from every angle.
+//   head: top y = 0.203, eyebrows y = 0.09, eyes y = 0.07, face front z = 0.13
+// ======================================================
+function buildRamuHair(THREE, hb, mats) {
+
+    const cx = 0, cy = 0.088, cz = 0.024, rx = 0.104, ry = 0.122, rz = 0.122;
+
+    const sm = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+    // where the hair ends (the lower edge), by direction around the head: 0 = front, PI = back
+    const edgeY = (psi) => {
+
+        const a = Math.abs(psi);
+
+        if (a < 0.55) return 0.150;                         // the front hairline, above the eyebrows
+
+        if (a < 1.1) return 0.150 + (0.122 - 0.150) * sm(0.55, 1.1, a);
+
+        if (a < 1.57) return 0.122 + (0.104 - 0.122) * sm(1.1, 1.57, a);     // above the ears
+
+        return 0.104 + (0.026 - 0.104) * sm(1.57, 2.6, a);                   // down to the nape at the back
+    };
+
+    const base = new THREE.Color(0x0e0c0b), tipC = new THREE.Color(0x1d1a18), stub = new THREE.Color(0x070605);   // (v23) black hair
+
+    // ---------- the cap: short hair that covers the whole skull ----------
+    const SEG = 64, RINGS = 28, pos = [], col = [], idx = [];
+
+    for (let r = 0; r <= RINGS; r++) {
+
+        for (let s = 0; s <= SEG; s++) {
+
+            const psi = (s / SEG) * Math.PI * 2 - Math.PI;                  // -PI .. PI, 0 = front (+z)
+
+            const e = edgeY(psi);
+
+            const thMax = Math.acos(Math.max(-1, Math.min(1, (e - cy) / ry)));
+
+            const th = (r / RINGS) * thMax;
+
+            pos.push(cx + rx * Math.sin(th) * Math.sin(psi), cy + ry * Math.cos(th), cz + rz * Math.sin(th) * Math.cos(psi));
+
+            // fade: long at the top, shorter and darker towards the edge (earlier at the sides and back)
+            const t = r / RINGS, start = Math.abs(psi) > 0.9 ? 0.4 : 0.62;
+
+            const f = sm(start, 1.0, t);
+
+            const c = base.clone().lerp(stub, f * (Math.abs(psi) > 0.9 ? 0.85 : 0.5));
+
+            c.offsetHSL(0, 0, (Math.sin(psi * 23 + r * 1.7) * 0.015));
+
+            col.push(c.r, c.g, c.b);
+        }
+    }
+
+    for (let r = 0; r < RINGS; r++) {
+
+        for (let s = 0; s < SEG; s++) {
+
+            const a = r * (SEG + 1) + s, b = a + 1, c2 = a + SEG + 1, d = c2 + 1;
+
+            idx.push(a, c2, b, b, c2, d);
+        }
+    }
+
+    const geo = new THREE.BufferGeometry();
+
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+
+    geo.setIndex(idx);
+
+    geo.computeVertexNormals();
+
+    const capMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, transparent: true, opacity: 0 });
+
+    const cap = new THREE.Mesh(geo, capMat);
+
+    cap.frustumCulled = false;
+
+    hb.add(cap);
+
+    mats.push(capMat);
+
+    // ---------- tufts: the textured, tousled top (round a crown swirl) and the fringe ----------
+    const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+    const up = v3(0, 1, 0);
+
+    const tuftGeo = new THREE.ConeGeometry(0.0078, 0.04, 5);
+
+    tuftGeo.translate(0, 0.02, 0);
+
+    const bladeGeo = new THREE.ConeGeometry(0.0125, 0.055, 4);
+
+    bladeGeo.translate(0, 0.0275, 0);
+
+    const tufMat = new THREE.MeshStandardMaterial({ roughness: 0.85, transparent: true, opacity: 0 });
+
+    mats.push(tufMat);
+
+    let seed = 7;
+
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+    const place = (inst, i, p, d, lenK, widthK, flat) => {
+
+        const q = new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize());
+
+        const m4 = new THREE.Matrix4().compose(p, q, v3(widthK * (flat ? 1.5 : 1), lenK, widthK * (flat ? 0.55 : 1)));
+
+        inst.setMatrixAt(i, m4);
+
+        inst.setColorAt(i, base.clone().lerp(tipC, 0.25 + rnd() * 0.75));
+    };
+
+    // the top
+    const NTOP = 1100;
+
+    const top = new THREE.InstancedMesh(tuftGeo, tufMat, NTOP);
+
+    for (let i = 0; i < NTOP; i++) {
+
+        const th = Math.acos(1 - rnd() * (1 - Math.cos(1.28)));            // spread over the top ~73 degrees
+
+        const psi = rnd() * Math.PI * 2 - Math.PI;
+
+        const sx = Math.sin(th) * Math.sin(psi), sy = Math.cos(th), sz = Math.sin(th) * Math.cos(psi);
+
+        const p = v3(cx + rx * 0.97 * sx, cy + ry * 0.97 * sy, cz + rz * 0.97 * sz);
+
+        const n = v3(sx / rx, sy / ry, sz / rz).normalize();
+
+        const tang = v3(Math.cos(psi), 0, -Math.sin(psi));                    // round the crown: a swirl
+
+        const frontness = Math.max(0, sz);
+
+        const d = n.clone().multiplyScalar(0.7).addScaledVector(tang, 0.5 * (psi > 0 ? 1 : -1) * Math.min(1, th * 1.6))
+            .add(v3((rnd() - 0.5) * 0.7, (rnd() - 0.2) * 0.5, (rnd() - 0.5) * 0.7)).add(v3(0, 0, 0.35 * frontness));
+
+        const len = (0.55 + rnd() * 0.65) * (0.45 + 0.55 * Math.cos(th * 0.9));
+
+        place(top, i, p, d, len, 0.8 + rnd() * 0.6, false);
+    }
+
+    top.instanceColor.needsUpdate = true;
+
+    top.frustumCulled = false;
+
+    hb.add(top);
+
+    // the fringe: two rows of flat blades brushed forward and down, ending above the eyebrows
+    const NF = 70;
+
+    const fr = new THREE.InstancedMesh(bladeGeo, tufMat, NF);
+
+    for (let i = 0; i < NF; i++) {
+
+        const row = i % 2;
+
+        const psi = (((i >> 1) / (NF / 2 - 1)) * 2 - 1) * 0.66;
+
+        const th = Math.acos(Math.max(-1, Math.min(1, ((0.152 + row * 0.03) - cy) / ry)));
+
+        const sx = Math.sin(th) * Math.sin(psi), sy = Math.cos(th), sz = Math.sin(th) * Math.cos(psi);
+
+        const p = v3(cx + rx * 1.0 * sx, cy + ry * sy, cz + rz * 1.0 * sz);
+
+        const d = v3(Math.sin(psi) * 0.35 + (rnd() - 0.5) * 0.25, -0.5 + (rnd() - 0.5) * 0.15, 0.85);
+
+        place(fr, i, p, d, 0.85 + rnd() * 0.5 + row * 0.1, 0.9 + rnd() * 0.4, true);
+    }
+
+    fr.instanceColor.needsUpdate = true;
+
+    fr.frustumCulled = false;
+
+    hb.add(fr);
+}
+
+
 // ------------------------------------------------------
 // THE GHOST
 // ------------------------------------------------------
@@ -1482,18 +1669,38 @@ export function createGhostModel(scene, opts) {
 
         const skinTex = tex(256, 256, (gx, w, h) => { gx.fillStyle = "#c48c66"; gx.fillRect(0, 0, w, h); noise(gx, w, h, 900, 0.05); });
 
-        const shirtTex = tex(256, 256, (gx, w, h) => {
+        // Ramu's final clothes: a RED shirt with BLUE CHECKS (gingham), blue denim jeans, black shoes
+        const shirtTex = tex(512, 512, (gx, w, h) => {
 
-            gx.fillStyle = "#f6f4ee"; gx.fillRect(0, 0, w, h);
+            gx.fillStyle = "#b8302a"; gx.fillRect(0, 0, w, h);
 
-            gx.strokeStyle = "rgba(150,145,130,0.10)"; gx.lineWidth = 1;
+            const B = 32;
 
-            for (let y = 0; y < h; y += 4) { gx.beginPath(); gx.moveTo(0, y); gx.lineTo(w, y); gx.stroke(); }
+            gx.fillStyle = "rgba(40,70,150,0.55)";
 
-            noise(gx, w, h, 500, 0.03);
+            for (let x = 0; x < w; x += B * 2) gx.fillRect(x, 0, B, h);
+
+            for (let y = 0; y < h; y += B * 2) gx.fillRect(0, y, w, B);
+
+            gx.strokeStyle = "rgba(20,20,60,0.22)"; gx.lineWidth = 1;
+
+            for (let y = 0; y < h; y += 3) { gx.beginPath(); gx.moveTo(0, y); gx.lineTo(w, y); gx.stroke(); }
+
+            noise(gx, w, h, 700, 0.04);
         });
 
-        const pantsTex = tex(256, 256, (gx, w, h) => { gx.fillStyle = "#ece6d6"; gx.fillRect(0, 0, w, h); noise(gx, w, h, 500, 0.04); });
+        const pantsTex = tex(256, 256, (gx, w, h) => {
+
+            gx.fillStyle = "#2f4f86"; gx.fillRect(0, 0, w, h);
+
+            gx.strokeStyle = "rgba(160,190,230,0.14)"; gx.lineWidth = 1;
+
+            for (let y = 0; y < h; y += 3) { gx.beginPath(); gx.moveTo(0, y); gx.lineTo(w, y); gx.stroke(); }
+
+            for (let x = 0; x < w; x += 3) { gx.beginPath(); gx.moveTo(x, 0); gx.lineTo(x, h); gx.stroke(); }
+
+            noise(gx, w, h, 900, 0.06);
+        });
 
         // same layout as the old eye picture: a round eye on the top, a band at the bottom
         const eyeTex = tex(512, 512, (gx, w, h) => {
@@ -1522,6 +1729,9 @@ export function createGhostModel(scene, opts) {
             const n = o.name;
 
             if (n === "Rags" || n === "NooseRope" || n === "TeethLower" || n === "TeethUpper") { o.visible = false; return; }
+
+            // Ramu himself: the model's own hair is hidden; his new hair is built below (buildRamuHair)
+            if (n === "Hair" && !OUT.hair && OUT.shirt === undefined) { o.visible = false; return; }
 
             // a good boy's hair: the model's own hair, cut to a neat short style (fringe to the brows, over the ears)
             if (n === "Hair" && o.geometry && o.geometry.index && OUT.hair !== "long") {
@@ -1572,10 +1782,10 @@ export function createGhostModel(scene, opts) {
             };
 
             if (n === "Head" || n === "Body") clean(skinTex, 0x1c0f08);
-            else if (n === "Shirt") clean(shirtTex, 0x5a5a56);
-            else if (n === "Trousers") clean(pantsTex, 0x4c4a44);
+            else if (n === "Shirt") clean(shirtTex, 0x3a2a28);
+            else if (n === "Trousers") clean(pantsTex, 0x1c2a44);
             else if (n === "EyeL" || n === "EyeR") { clean(eyeTex, 0x1a1a1a); m.side = THREE.FrontSide; }
-            else if (n === "Shoes") { m.color.set(0x6a4a30); m.normalMap = null; }
+            else if (n === "Shoes") { m.color.set(0x101010); m.normalMap = null; m.roughness = 0.55; m.emissive.set(0x050505); }
             else if (n === "Hair") { m.color.set(0x7a5a46); m.emissive.set(0x1a0f08); m.roughness = 0.7; m.side = THREE.DoubleSide; }
 
             if (OUT.shirt !== undefined && n === "Shirt") { m.map = null; m.color.set(OUT.shirt); m.emissive.set(0x1a1410); }
@@ -1589,8 +1799,10 @@ export function createGhostModel(scene, opts) {
             mats.push(m);
         });
 
-        // short hair (a small cap on the top and back of the head), eyebrows and a SMILE, on the head bone
+        // eyebrows and a SMILE, on the head bone (and Ramu's hair)
         const hb = bones["Head_08"];
+
+        if (!OUT.hair && OUT.shirt === undefined) buildRamuHair(THREE, hb, mats);
 
         const browMat = new THREE.MeshStandardMaterial({ color: 0x1a120e, roughness: 1, transparent: true, opacity: 0 });
 

@@ -95,6 +95,12 @@ body.touch #hh-reader .foot { margin-top: 12px; padding-top: 8px; font-size: 12p
 body.touch #hh-reader .paper .ring { width: 64px; height: 64px; border-width: 5px; }
 body.touch #hh-reader .paper .seal { width: 46px; height: 46px; font-size: 22px; bottom: 14px; }
 body.touch #hh-reader .paper .tape { width: 58px; height: 20px; }
+/* (v24) a key (or any 3D thing) held in your hand: only a small caption bar on a phone too, never a paper page */
+body.touch #hh-reader.bare { align-items: flex-end; justify-content: center; padding: 0 0 78px; background: none; }
+body.touch #hh-reader.bare .paper { clip-path: none; width: min(420px, 70vw); max-height: none; padding: 10px 16px; background: rgba(14,10,7,.88); color: #e6dcc0; box-shadow: 0 0 0 1px #6a5a3a; transform: none; animation: none; }
+body.touch #hh-reader.bare .paper::before, body.touch #hh-reader.bare .paper::after, body.touch #hh-reader.bare .paper .tape, body.touch #hh-reader.bare .paper .ring, body.touch #hh-reader.bare .paper .seal, body.touch #hh-reader.bare .paper .burn { display: none; }
+body.touch #hh-reader.bare h2 { color: #e8c875; font-size: 17px; animation: none; text-shadow: none; margin-bottom: 4px; }
+body.touch #hh-reader.bare .body { font-size: 14px; }
 /* the lines of text on the HUD, made for a small screen */
 body.touch #hh-story { top: 6px; left: 8px; right: auto; text-align: left; max-width: 34vw; font-size: 11px; line-height: 1.35; background: rgba(0,0,0,.35); padding: 4px 8px; border-left: 2px solid #9b3a3a; }
 body.touch #hh-story .ch { font-size: 9px; }

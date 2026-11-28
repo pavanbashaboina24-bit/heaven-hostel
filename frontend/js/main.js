@@ -20,12 +20,15 @@ import { InteractionSystem } from "./interaction.js";
 import { audio } from "./audio.js";
 
 import { inventory } from "./inventory.js";
+import { closePuzzle } from "./puzzles.js";
+import { showControlsHint } from "./controlshint.js";
 import { story } from "./story.js";
 import { locks } from "./locks.js";
 import { ensureKeySpot } from "./yard.js";
 
 import { menu, settings } from "./menu.js";
 import { GhostSystem } from "./ghosts.js";
+import "./ghostvoice.js";
 import { events } from "./events.js";
 import { initTouch, IS_TOUCH } from "./touch.js";
 import "./bell.js";   // (only tidies the old bell out of old saves now)
@@ -191,12 +194,24 @@ function lockPointer() {
     document.body.requestPointerLock();
 }
 
+function closeAllPanels() {
+    try { closePuzzle(); } catch (e) { /* none open */ }
+    try {
+        if (inventory.mode === "bag") inventory.closeBag();
+        else if (inventory.reading) inventory.closeReader();
+    } catch (e) { /* none open */ }
+}
+// nothing may be opened or clicked while the ghost is killing or dragging you
+inventory.blocked = () => !!(ghosts && (ghosts.kill || ghosts.dead));
+
 // the pause menu (Esc / leaving pointer lock on a computer, the II button on a phone)
 function pauseGame() {
 
     if (state.mode !== "playing") return;
 
     state.mode = "paused";
+
+    closeAllPanels();   // (v23) a puzzle / letter / bag never stays open on top of the pause menu
 
     for (const k in player.keys) player.keys[k] = false;
 
@@ -232,6 +247,8 @@ function startPlaying() {
     ghosts.showDifficulty(false);
     audio.setPaused(false);
     audio.setMode("game");
+    showControlsHint(9000);   // (v23) the keys, on a computer and on a phone
+
     menu.lastPos = null;
 
     lockPointer();
@@ -277,7 +294,7 @@ document.addEventListener("pointerlockerror", () => {
 
 document.addEventListener("keydown", (event) => {
 
-    if (state.mode !== "playing" || ghosts.cinematic) return;
+    if (state.mode !== "playing" || ghosts.cinematic || ghosts.kill || ghosts.dead) return;
 
     // Practice Mode: G = Ghost 3D Model View
     if (event.key.toLowerCase() === "g" && menu.practice) { menu.openGhostViewInPractice(); return; }
@@ -485,7 +502,18 @@ setTimeout(() => loading.classList.add("gone"), 500);
 // =========================================
 
 const clock = new THREE.Clock();
-
+// (v25) SAFETY: one failing system must never freeze the whole game.  Every step of the frame is run
+// guarded; a failure is logged (first few times only) and the frame carries on and is still drawn.
+const hhFails = {};
+function safe(name, fn) {
+    try { fn(); return true; }
+    catch (e) {
+        hhFails[name] = (hhFails[name] || 0) + 1;
+        if (hhFails[name] <= 3) console.error("[hh] " + name + " failed (game carries on):", e);
+        return false;
+    }
+}
+let lastGood = null, killSince = 0, fpsDt = 0;
 let lastReal = performance.now() / 1000;
 
 let pausedTotal = 0;
@@ -508,6 +536,9 @@ function animate() {
 
     if (state.mode === "playing") {
 
+        // (v23) the ghost is killing / dragging you: every panel closes and nothing can be opened
+        if ((ghosts.kill || ghosts.dead) && (inventory.reading || inventory.mode)) closeAllPanels();
+
         // the game stands still while a letter / book / the bag is open
         if (inventory.reading) {
 
@@ -517,7 +548,16 @@ function animate() {
         }
 
         // (the ghost takes the camera while he is killing you)
-        if (!ghosts.cinematic) player.update(delta);
+if (!ghosts.cinematic) {
+            safe("player", () => player.update(delta));
+            // a bad number in the position (NaN) would freeze everything: go back to the last good spot
+            const pp = player.pos;
+            if (!isFinite(pp.x + pp.y + pp.z)) {
+                if (lastGood) { player.pos.set(lastGood.x, lastGood.y, lastGood.z); player.camY = lastGood.y; }
+                else placePlayer(START.x, START.y, START.z, START.yaw);
+            }
+            else lastGood = { x: pp.x, y: pp.y, z: pp.z };
+        }
 
         // a fall from the roof (more than 6 m) kills
         if (player.fatalFall && !ghosts.dead) {
@@ -526,15 +566,23 @@ function animate() {
 
             player.fatalFall = 0;
 
-            ghosts.fallDeath(drop);
+safe("fall", () => ghosts.fallDeath(drop));
         }
-        if (!inventory.reading) ghosts.update(delta, t);
-        updateHaunted(t, delta, camera, true);
-        roomSystem.update(camera.position);
-        if (ghosts.cinematic) interactionSystem.hide();
-        else interactionSystem.update();
-
-        menu.tick(player, delta);
+if (!inventory.reading) {
+            const ok = safe("ghost", () => ghosts.update(delta, t));
+            if (!ok && (hhFails.ghost || 0) % 20 === 0) safe("ghost-reset", () => ghosts.reset(true));   // keeps failing: start him afresh
+        }
+        // a ghost scene (kill / drag) that never ends would leave you with nothing working: after 40 s it is cleared
+        if (ghosts.kill && !ghosts.dead) {
+            killSince += delta;
+            if (killSince > 40) { killSince = 0; safe("kill-clear", () => { ghosts.reset(true); }); }
+        }
+        else killSince = 0;
+        safe("haunted", () => updateHaunted(t, delta, camera, true));
+        safe("rooms", () => roomSystem.update(camera.position));
+        if (ghosts.cinematic) safe("hide", () => interactionSystem.hide());
+        else safe("interact", () => interactionSystem.update());
+        safe("menu", () => menu.tick(player, delta));
     }
     else if (state.mode === "paused") {
 
@@ -569,9 +617,8 @@ function animate() {
         audio.updateMenu(delta);
     }
 
-    renderer.render(scene, camera);
+    safe("render", () => renderer.render(scene, camera));
 }
-
 animate();
 
 // small hook for testing / tweaking from the browser console

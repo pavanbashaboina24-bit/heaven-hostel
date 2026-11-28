@@ -385,7 +385,7 @@ export class SwingRig {
 
         this.seated = on;
 
-        this.boy.visible = on;
+        this.boy.visible = false;      // (v23) while swinging you see NO body at all: no legs, no arms, only the seat and ropes
 
         this.pump = false;
     }

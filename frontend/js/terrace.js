@@ -14,6 +14,8 @@ import { audio } from "./audio.js";
 
 import { events } from "./events.js";
 import { addStation } from "./puzzles.js";
+import { inventory, addPickup, addReadable } from "./inventory.js";
+import { theCase } from "./gen.js";
 import { addLeverSecret } from "./secrets.js";
 
 
@@ -33,192 +35,6 @@ const ROOF_Y = 3.4;          // roof top, relative to the terrace
 
 const LADDER_Z = -10;
 
-
-function pentagramTex() {
-
-    return once("pentagram", () =>
-        canvasTexture(512, 512, (g, w, h) => {
-
-            g.clearRect(0, 0, w, h);
-
-            const cx = w / 2;
-            const cy = h / 2;
-
-            g.strokeStyle = "rgba(110,6,6,0.9)";
-            g.lineWidth = 7;
-
-            g.beginPath();
-            g.arc(cx, cy, 235, 0, 6.28);
-            g.stroke();
-
-            g.lineWidth = 4;
-
-            g.beginPath();
-            g.arc(cx, cy, 205, 0, 6.28);
-            g.stroke();
-
-            // five-pointed star
-            g.lineWidth = 8;
-
-            g.beginPath();
-
-            for (let i = 0; i <= 5; i++) {
-
-                const a = -Math.PI / 2 + ((i * 2) % 5) * (Math.PI * 2 / 5);
-
-                const px = cx + Math.cos(a) * 205;
-                const py = cy + Math.sin(a) * 205;
-
-                if (i === 0) g.moveTo(px, py);
-                else g.lineTo(px, py);
-            }
-
-            g.stroke();
-
-            // little symbols
-            g.fillStyle = "rgba(110,6,6,0.9)";
-
-            g.font = "bold 28px serif";
-
-            g.textAlign = "center";
-
-            const sym = ["X", "O", "T", "V", "Z", "H", "K", "A"];
-
-            for (let i = 0; i < 8; i++) {
-
-                const a = (i / 8) * 6.28;
-
-                g.fillText(
-                    sym[i],
-                    cx + Math.cos(a) * 220,
-                    cy + Math.sin(a) * 220 + 9
-                );
-            }
-
-            bloodDrips(g, cx, cy + 235, 10, 300, 60, "rgba(110,6,6,0.85)");
-
-            blob(g, cx, cy, 24, "rgba(80,0,0,0.8)");
-
-        }, false)
-    );
-}
-
-function candle(R, x, z, y) {
-
-    const m = M();
-
-    const wax = new THREE.MeshStandardMaterial({
-        color: 0xd8d0b4, roughness: 0.8
-    });
-
-    R.cyl(wax, 0.08, 0.2, x, y, z);
-
-    const flame = R._m(
-        U.sph,
-        once("flameMat", () => new THREE.MeshBasicMaterial({ color: 0xffa83a })),
-        0.05, 0.1, 0.05, x, y + 0.26, z, { keep: true }
-    );
-
-    anim.flames.push({
-        mesh: flame, sx: 0.05, sy: 0.1, phase: Math.random() * 10
-    });
-}
-
-function mannequin(R, x, z, ry) {
-
-    const m = M();
-
-    const white = once("mannequinMat", () =>
-        new THREE.MeshStandardMaterial({ color: 0xd9d4c6, roughness: 0.5 })
-    );
-
-    const g = new THREE.Group();
-
-    g.position.set(x, 0, z);
-
-    g.rotation.y = ry;
-
-    R.group.add(g);
-
-    const add = (geo, sx, sy, sz, px, py, pz, rot) => {
-
-        const mesh = new THREE.Mesh(geo, white);
-
-        mesh.scale.set(sx, sy, sz);
-
-        mesh.position.set(px, py, pz);
-
-        if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
-
-        g.add(mesh);
-
-        R.merge.push(mesh);
-    };
-
-    add(U.cyl, 0.16, 0.8, 0.16, -0.09, 0.4, 0);        // legs
-    add(U.cyl, 0.16, 0.8, 0.16, 0.09, 0.4, 0);
-    add(U.cyl, 0.34, 0.6, 0.2, 0, 1.1, 0);              // body
-    add(U.sph, 0.22, 0.28, 0.22, 0, 1.6, 0);            // head
-    add(U.cyl, 0.07, 0.6, 0.07, -0.24, 1.15, 0.12, [-1.0, 0, 0]);   // arms out
-    add(U.cyl, 0.07, 0.6, 0.07, 0.24, 1.15, 0.12, [-1.0, 0, 0]);
-
-    // dark empty eyes
-    const eye = new THREE.Mesh(U.sph, m.dark);
-
-    eye.scale.set(0.05, 0.05, 0.03);
-
-    eye.position.set(-0.06, 1.63, 0.1);
-
-    g.add(eye);
-
-    R.merge.push(eye);
-
-    const eye2 = eye.clone();
-
-    eye2.position.x = 0.06;
-
-    g.add(eye2);
-
-    R.merge.push(eye2);
-
-    const col = new THREE.Mesh(U.box, m.dark);
-
-    col.scale.set(0.6, 1.8, 0.4);
-
-    col.position.set(0, 0.9, 0);
-
-    col.visible = false;
-
-    g.add(col);
-
-    R.cs.add(col);
-}
-
-function chain(R, x, z, topY, links) {
-
-    const m = M();
-
-    const g = new THREE.Group();
-
-    g.position.set(x, topY, z);
-
-    for (let i = 0; i < links; i++) {
-
-        const link = new THREE.Mesh(U.box, m.iron);
-
-        link.scale.set(0.045, 0.13, 0.02);
-
-        link.position.y = -i * 0.12;
-
-        link.rotation.y = (i % 2) * Math.PI / 2;
-
-        g.add(link);
-    }
-
-    R.group.add(g);
-
-    anim.chains.push({ g, phase: Math.random() * 6 });
-}
 
 function netPanel(R, x0, z0, x1, z1, height) {
 
@@ -436,152 +252,185 @@ export function buildTerrace(
     // ----------------------------------------------------
     // LADDER  (east side of the room)
     // ----------------------------------------------------
-    const LX = 4.45;
-
-    for (const dz of [-0.25, 0.25]) {
-
-        R.box(m.iron, 0.05, ROOF_Y + 0.55, 0.05, LX, 0, LADDER_Z + dz);
+    // (v27) the stairs to the roof of the terrace room are built like the BACK STAIRS: rust-coloured steps,
+    // slim iron posts with a handrail on both sides - small, 0.9 m wide, walked up step by step
+    const NST = 17, RISE = ROOF_Y / NST, RUN = 0.27, SW = 0.9, X_FOOT = 4.3 + NST * RUN;
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0x4a3a2e, roughness: 0.9, metalness: 0.3 });
+    const ironM = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, roughness: 0.6, metalness: 0.55 });
+    for (let i = 0; i < NST; i++) {
+        const top = RISE * (i + 1);
+        const st = new THREE.Mesh(new THREE.BoxGeometry(RUN, top, SW), stepMat);
+        st.position.set(X_FOOT - RUN * (i + 0.5), TERRACE_Y + top / 2, LADDER_Z);
+        st.userData.isStair = true;
+        scene.add(st);
+        collisionSystem.add(st);
+        // a slim darker tread edge, like the back stairs
+        const lip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, SW), ironM);
+        lip.position.set(X_FOOT - RUN * i - 0.015, TERRACE_Y + top - 0.02, LADDER_Z);
+        scene.add(lip);
     }
-
-    for (let i = 0; i < 13; i++) {
-
-        R.box(m.iron, 0.04, 0.03, 0.52, LX, 0.25 + i * 0.27, LADDER_Z);
+    for (const dz of [-SW / 2 - 0.04, SW / 2 + 0.04]) {
+        const tops = [];
+        for (let i = 1; i < NST - 1; i++) {
+            const x = X_FOOT - RUN * (i + 0.5), yTop = TERRACE_Y + RISE * (i + 1);
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 6), ironM);
+            post.position.set(x, yTop + 0.475, LADDER_Z + dz);
+            scene.add(post);
+            tops.push(new THREE.Vector3(x, yTop + 0.95, LADDER_Z + dz));
+        }
+        for (let i = 0; i < tops.length - 1; i++) {
+            const A = tops[i], B = tops[i + 1];
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, A.distanceTo(B)), ironM);
+            rail.position.copy(A).add(B).multiplyScalar(0.5);
+            rail.lookAt(B);
+            scene.add(rail);
+        }
     }
-
-    for (const by of [0.4, 1.8, 3.0]) {
-
-        R.box(m.iron, 0.3, 0.04, 0.04, 4.28, by, LADDER_Z - 0.25);
-
-        R.box(m.iron, 0.3, 0.04, 0.04, 4.28, by, LADDER_Z + 0.25);
-    }
-
-    const trigMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-
-    const up = new THREE.Mesh(U.box, trigMat);
-
-    up.scale.set(0.7, ROOF_Y, 1.1);
-
-    up.position.set(4.5, ROOF_Y / 2, LADDER_Z);
-
-    up.visible = false;
-
-    R.group.add(up);
-
-    const down = new THREE.Mesh(U.box, trigMat);
-
-    down.scale.set(1.4, 0.3, 1.3);
-
-    down.position.set(3.4, ROOF_Y + 0.15, LADDER_Z);
-
-    down.visible = false;
-
-    R.group.add(down);
-
-    const eyeBase = TERRACE_Y + 1.7;
-
-    const eyeRoof = TERRACE_Y + ROOF_Y + 1.7;
-
-    // The player can look at either trigger from the top or the bottom,
-    // so BOTH triggers do whatever fits where the player is standing:
-    // low = climb up, on the roof = climb down.
-    const onRoof = () => {
-
-        const p = getPlayer();
-
-        return !!p && p.pos.y > TERRACE_Y + ROOF_Y * 0.5 + 1.7;
-    };
-
-    const climbUp = () => {
-
-        const p = getPlayer();
-
-        if (!p) return;
-
-        audio.ladder();
-
-        events.emit("ladder");
-
-        p.startPath([
-            { x: 4.9, y: eyeBase, z: LADDER_Z, t: 0.45 },
-            { x: 4.9, y: eyeRoof + 0.3, z: LADDER_Z, t: 2.4 },
-            { x: 3.4, y: eyeRoof, z: LADDER_Z, t: 0.7 }
-        ], Math.PI / 2);
-    };
-
-    const climbDown = () => {
-
-        const p = getPlayer();
-
-        if (!p) return;
-
-        audio.ladder();
-
-        p.startPath([
-            { x: 4.9, y: eyeRoof + 0.3, z: LADDER_Z, t: 0.7 },
-            { x: 4.9, y: eyeBase, z: LADDER_Z, t: 2.2 }
-        ], Math.PI / 2);
-    };
-
-    const prompt = () => onRoof()
-        ? "Press E - Climb down"
-        : "Press E - Climb the ladder";
-
-    const action = () => (onRoof() ? climbDown() : climbUp());
-
-    up.userData.getPrompt = prompt;
-
-    up.userData.interact = action;
-
-    down.userData.getPrompt = prompt;
-
-    down.userData.interact = action;
-
-    interaction.add(up);
-
-    interaction.add(down);
 
     // ----------------------------------------------------
-    // INSIDE THE ROOM
+    // INSIDE THE ROOM  -  the hostel owner's own room
+    //   (a normal, neat room that was simply left behind: dust, old files, poor light)
     // ----------------------------------------------------
 
-    // dim red bulb
+    // one dim warm bulb
     bulb(R, 0, -10, false, "T-R", {
-        y: 2.55, top: 3.2, color: 0xff6a4a, light: 0xff3a1a
+        y: 2.55, top: 3.2, color: 0xffd9a0, light: 0xffc070
     });
 
-    // blood circle on the floor
-    const pt = pentagramTex();
+    const oakM = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.85 });
+    const boxM = new THREE.MeshStandardMaterial({ color: 0x7a6548, roughness: 1 });
+    const fileM = new THREE.MeshStandardMaterial({ color: 0xb9ad8c, roughness: 1 });
+    const brassM = new THREE.MeshStandardMaterial({ color: 0x8a6a2c, roughness: 0.45, metalness: 0.7 });
+    const lampM = new THREE.MeshBasicMaterial({ color: 0xffdfa0 });
 
-    if (pt) {
+    // ---- the owner's iron bed, along the east wall ----
+    R.box(m.iron, 1.05, 0.06, 2.05, 3.3, 0.3, -10.95);
 
-        R.decal(
-            new THREE.MeshBasicMaterial({
-                map: pt, transparent: true, depthWrite: false,
-                polygonOffset: true, polygonOffsetFactor: -2
-            }),
-            3.4, 3.4, 0, -10, 0.3
-        );
+    for (const bx of [2.82, 3.78]) {
+        for (const bz of [-11.93, -9.97]) {
+            R.box(m.iron, 0.05, 0.3, 0.05, bx, 0, bz);
+        }
     }
 
-    // altar at the back wall with candles and a skull
-    const cloth = new THREE.MeshStandardMaterial({
-        color: 0x150a0a, roughness: 1
-    });
+    R.box(m.iron, 1.05, 0.75, 0.05, 3.3, 0.3, -11.97);
+    R.box(m.iron, 1.05, 0.45, 0.05, 3.3, 0.3, -9.95);
+    R.box(m.mattress, 0.98, 0.18, 1.95, 3.3, 0.36, -10.95);
+    R.box(m.pillow, 0.6, 0.1, 0.36, 3.3, 0.54, -11.65);
+    R.box(m.blanket, 0.98, 0.05, 1.15, 3.3, 0.54, -10.35, { rz: 0.02 });
+    R.collider(1.1, 0.8, 2.1, 3.3, 0, -10.95);
 
-    R.box(cloth, 2.0, 0.95, 0.8, 0, 0, -11.85);
+    // ---- writing desk + chair, by the east wall near the door ----
+    R.box(oakM, 0.9, 0.06, 1.5, 3.3, 0.72, -8.7);
 
-    R.collider(2.0, 0.95, 0.8, 0, 0, -11.85);
+    for (const dx of [-0.4, 0.4]) {
+        for (const dz of [-0.7, 0.7]) {
+            R.box(oakM, 0.06, 0.72, 0.06, 3.3 + dx, 0, -8.7 + dz);
+        }
+    }
+
+    R.box(oakM, 0.82, 0.2, 0.4, 3.3, 0.5, -8.7);                    // drawer box under the top
+    R.collider(0.95, 0.8, 1.55, 3.3, 0, -8.7);
+
+    chair(R, 2.35, -8.7, false);
+
+    // on the desk: a stack of old files, an open register, a table lamp
+    R.box(fileM, 0.3, 0.12, 0.22, 3.4, 0.78, -9.15, { ry: 0.12 });
+    R.box(m.paper, 0.3, 0.02, 0.22, 3.38, 0.9, -9.14, { ry: -0.1 });
+    R.box(oakM, 0.28, 0.03, 0.38, 3.2, 0.78, -8.55, { ry: 0.3 });
+    R.box(m.paper, 0.26, 0.015, 0.17, 3.14, 0.81, -8.55, { ry: 0.3 });
+    R.box(m.paper, 0.26, 0.015, 0.17, 3.27, 0.81, -8.62, { ry: 0.3 });
+    R.cyl(brassM, 0.12, 0.03, 3.5, 0.78, -8.15);                     // lamp base
+    R.cyl(brassM, 0.025, 0.28, 3.5, 0.78, -8.15);                    // lamp stem
+    R.cyl(lampM, 0.2, 0.15, 3.5, 1.04, -8.15);                       // lamp shade (glows a little)
+
+    // ---- the almirah (cupboard) on the west wall ----
+    R.box(m.almirah, 0.55, 1.9, 1.1, -3.6, 0, -10.4);
+    R.collider(0.6, 1.9, 1.15, -3.6, 0, -10.4);
+
+    // ---- the register cabinet at the back wall: PUZZLE - the seven registers ----
+    R.box(oakM, 2.1, 0.8, 0.5, 0, 0, -12.2);
+    R.collider(2.1, 0.8, 0.5, 0, 0, -12.2);
+
+    const spine = [0x5b2b24, 0x2b4a3e, 0x2e3a5b, 0x6a5a2c, 0x4a2f4a, 0x3d3d3d, 0x6b4a2a];
 
     for (let i = 0; i < 7; i++) {
 
-        candle(R, -0.85 + i * 0.28, -11.85 + (i % 2) * 0.15, 0.95);
+        R.box(new THREE.MeshStandardMaterial({ color: spine[i], roughness: 0.9 }),
+            0.15, 0.34 + (i % 3) * 0.02, 0.26, -0.9 + i * 0.3, 0.8, -12.2, { rz: i === 3 ? 0.08 : 0 });
     }
 
-    // puzzle 6: the seven candles on the altar
     addStation(R.interaction, R.group, {
-        id: "candles", label: "Look at the seven candles",
+        id: "candles", label: "Look at the seven registers",
         x: 0, y: 1.0, z: -11.45, sx: 2.4, sy: 0.9, sz: 1.0
     });
+
+    // a wall shelf with more old files above the registers
+    R.box(oakM, 1.9, 0.04, 0.28, 0, 1.25, -12.3);
+
+    for (let i = 0; i < 5; i++) {
+        R.box(fileM, 0.12, 0.26, 0.2, -0.7 + i * 0.32, 1.29, -12.3, { rz: i === 2 ? -0.1 : 0 });
+    }
+
+    // old photographs of boarders, a wall clock that stopped
+    const photoTex = canvasTexture(256, 320, (g, w, h) => {
+
+        g.fillStyle = "#b8a780"; g.fillRect(0, 0, w, h);
+
+        g.fillStyle = "rgba(60,45,25,0.55)";
+
+        for (let i = 0; i < 3; i++) {
+
+            const px = 60 + i * 68;
+
+            g.beginPath(); g.arc(px, 120, 20, 0, 6.28); g.fill();
+
+            g.beginPath(); g.moveTo(px - 28, 230); g.quadraticCurveTo(px, 150, px + 28, 230); g.fill();
+        }
+
+        g.fillStyle = "rgba(40,30,15,0.5)"; g.font = "18px serif"; g.textAlign = "center";
+        g.fillText("Boarders, 1998", w / 2, 285);
+
+        for (let i = 0; i < 400; i++) { g.fillStyle = "rgba(90,70,40," + (Math.random() * 0.1) + ")"; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    });
+
+    if (photoTex) {
+
+        const pm = new THREE.MeshStandardMaterial({ map: photoTex, roughness: 0.9 });
+
+        for (const px of [-0.8, 0.0, 0.8]) {
+
+            R.box(oakM, 0.46, 0.58, 0.03, px, 1.62, -12.38);
+            R.pln(pm, 0.38, 0.5, px, 1.9, -12.355, { keep: true });
+        }
+    }
+
+    const clockTex = canvasTexture(256, 256, (g, w, h) => {
+
+        g.fillStyle = "#cfc5a8"; g.beginPath(); g.arc(128, 128, 120, 0, 6.28); g.fill();
+        g.strokeStyle = "#2a2118"; g.lineWidth = 8; g.stroke();
+        g.fillStyle = "#2a2118";
+
+        for (let i = 0; i < 12; i++) {
+            const a = i / 12 * 6.28;
+            g.fillRect(128 + Math.sin(a) * 100 - 3, 128 - Math.cos(a) * 100 - 3, 6, 6);
+        }
+
+        g.lineWidth = 7; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(0.2) * 56, 128 - Math.cos(0.2) * 56); g.stroke();
+        g.lineWidth = 4; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(2.1) * 84, 128 - Math.cos(2.1) * 84); g.stroke();
+    });
+
+    if (clockTex) {
+        R.pln(new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.8 }), 0.5, 0.5, 1.45, 2.4, -12.36, { keep: true });
+    }
+
+    // storage boxes in the corner
+    R.box(boxM, 0.6, 0.4, 0.5, 2.1, 0, -12.0, { ry: 0.05 });
+    R.box(boxM, 0.5, 0.35, 0.45, 2.15, 0.4, -12.0, { ry: -0.12 });
+    R.box(boxM, 0.55, 0.38, 0.5, 1.45, 0, -11.95, { ry: 0.1 });
+    R.collider(1.3, 0.9, 0.7, 1.9, 0, -12.0);
+
+    // one chair knocked over (the owner left in a hurry)
+    chair(R, -1.0, -9.7, true);
 
     // puzzle 3: the fuse box on the wall beside the door (inside)
     R.box(m.iron, 0.7, 0.9, 0.1, -1.9, 1.15, -7.72);
@@ -597,106 +446,6 @@ export function buildTerrace(
     // puzzle 8: the lever without a handle + the hidden wall cupboard (secrets.js)
     addLeverSecret(R);
 
-    const bone = new THREE.MeshStandardMaterial({
-        color: 0xcfc8b0, roughness: 0.7
-    });
-
-    R.sph(bone, 0.24, 0.0, 1.1, -11.75);
-
-    R.box(bone, 0.14, 0.1, 0.12, 0.0, 0.93, -11.68);
-
-    R.sph(m.dark, 0.07, -0.06, 1.12, -11.64);
-
-    R.sph(m.dark, 0.07, 0.06, 1.12, -11.64);
-
-    // photographs with scratched-out faces
-    const pTex = portraitTex();
-
-    if (pTex) {
-
-        const pm = new THREE.MeshStandardMaterial({
-            map: pTex, roughness: 0.9
-        });
-
-        for (let i = 0; i < 5; i++) {
-
-            R.pln(pm, 0.55, 0.75, -3.0 + i * 1.5, 1.95, -12.36, { keep: true });
-        }
-    }
-
-    // mattress with chains
-    R.box(m.mattress, 1.0, 0.15, 2.0, -2.8, 0.1, -10.2);
-
-    R.pln(m.blood, 0.9, 0.9, -2.8, 0.27, -10.0, { rx: -Math.PI / 2 });
-
-    for (const [cx, cz] of [[-3.4, -11.2], [-2.2, -11.2], [-3.4, -9.2], [-2.2, -9.2]]) {
-
-        R.box(m.iron, 0.04, 0.04, 0.5, cx, 0.12, cz, { ry: Math.random() });
-    }
-
-    R.collider(1.1, 0.3, 2.1, -2.8, 0, -10.2);
-
-    // two mannequins staring at the door
-    mannequin(R, 2.9, -8.4, Math.PI);
-
-    mannequin(R, 3.4, -9.3, Math.PI * 0.9);
-
-    // rocking chair
-    R.box(m.wood, 0.5, 0.05, 0.5, 2.9, 0.4, -11.3);
-
-    R.box(m.wood, 0.5, 0.7, 0.05, 2.9, 0.45, -11.55);
-
-    for (const dz of [-0.2, 0.2]) {
-
-        R.box(m.wood, 0.04, 0.04, 0.7, 2.65 + dz * 0, 0.05, -11.3 + dz * 0, {});
-    }
-
-    R.box(m.wood, 0.04, 0.04, 0.7, 2.68, 0.05, -11.3);
-
-    R.box(m.wood, 0.04, 0.04, 0.7, 3.12, 0.05, -11.3);
-
-    R.collider(0.6, 1.1, 0.7, 2.9, 0, -11.3);
-
-    // doll shelf
-    R.box(m.wood, 0.4, 0.05, 1.6, -3.7, 1.2, -9.0);
-
-    R.box(m.wood, 0.4, 0.05, 1.6, -3.7, 0.6, -9.0);
-
-    for (let i = 0; i < 4; i++) {
-
-        doll(R, -3.7, 1.25, -9.6 + i * 0.4, Math.PI / 2);
-    }
-
-    // old TV full of static
-    R.box(m.wood, 0.6, 0.45, 0.6, -3.2, 0, -8.4);
-
-    R.box(m.dark, 0.7, 0.55, 0.5, -3.2, 0.45, -8.4);
-
-    const tvMat = new THREE.MeshBasicMaterial({ color: 0x555555 });
-
-    const tvScreen = new THREE.Mesh(U.pln, tvMat);
-
-    tvScreen.scale.set(0.5, 0.38, 1);
-
-    tvScreen.position.set(-2.93, 0.72, -8.4);
-
-    tvScreen.rotation.y = Math.PI / 2;
-
-    R.group.add(tvScreen);
-
-    anim.flick.push({ mat: tvMat, type: "static", phase: 0 });
-
-    R.collider(0.7, 1.0, 0.6, -3.2, 0, -8.4);
-
-    // hanging chains
-    chain(R, -1.5, -9.2, WALL_H, 10);
-
-    chain(R, 1.4, -10.8, WALL_H, 9);
-
-    chain(R, 0.6, -8.6, WALL_H, 8);
-
-    chain(R, -1.9, -11.5, WALL_H, 11);
-
     // boarded window on the north wall
     for (let i = 0; i < 3; i++) {
 
@@ -704,33 +453,6 @@ export function buildTerrace(
             m.wood, 1.3, 0.14, 0.05,
             2.6, 1.3 + i * 0.28, -12.34,
             { rz: (i - 1) * 0.08 }
-        );
-    }
-
-    // writing on the walls
-    const w1 = textTex("HE LIVES HERE", "#8a0b0b", 512, 192);
-
-    const w2 = textTex("DON'T LOOK UP", "#8a0b0b", 512, 192);
-
-    if (w1) {
-
-        R.pln(
-            new THREE.MeshBasicMaterial({
-                map: w1, transparent: true, depthWrite: false,
-                polygonOffset: true, polygonOffsetFactor: -2
-            }),
-            2.6, 1.0, -3.86, 2.0, -10.8, { ry: Math.PI / 2, keep: true }
-        );
-    }
-
-    if (w2) {
-
-        R.pln(
-            new THREE.MeshBasicMaterial({
-                map: w2, transparent: true, depthWrite: false,
-                polygonOffset: true, polygonOffsetFactor: -2
-            }),
-            2.6, 1.0, 3.86, 2.0, -10.8, { ry: -Math.PI / 2, keep: true }
         );
     }
 
@@ -752,30 +474,9 @@ export function buildTerrace(
 
     hangSpider(R, -0.6, -11.0, 0.7, 0.9);
 
-    R.decal(m.blood, 1.8, 1.8, 1.0, -10.3, 2.1);
-
     // ----------------------------------------------------
     // OUTSIDE ON THE TERRACE
     // ----------------------------------------------------
-
-    // ritual circle in front of the door, ringed with candles
-    if (pt) {
-
-        R.decal(
-            new THREE.MeshBasicMaterial({
-                map: pt, transparent: true, depthWrite: false,
-                polygonOffset: true, polygonOffsetFactor: -2
-            }),
-            4.6, 4.6, 0, -4.0, 0
-        );
-    }
-
-    for (let i = 0; i < 8; i++) {
-
-        const a = (i / 8) * 6.28;
-
-        candle(R, Math.cos(a) * 2.35, -4.0 + Math.sin(a) * 2.35, 0);
-    }
 
     // clothes line with old gardener dresses and cook uniforms (they sway)
     for (const px of [-10.5, -3.0]) {
@@ -979,45 +680,7 @@ export function buildTerrace(
         );
     }
 
-    // blood, hand prints, writing outside
-    R.decal(m.blood, 2.0, 2.0, 5.0, 3.0, 1.2);
-
-    R.decal(m.blood, 1.2, 1.2, -6.0, -1.0, 2.2);
-
-    for (let i = 0; i < 12; i++) {
-
-        R.decal(
-            m.foot, 0.22, 0.45,
-            -8 + i * 0.7, (i % 2 ? 0.2 : -0.2) + 7.5,
-            Math.PI / 2
-        );
-    }
-
-    const jump = textTex("JUMP", "#8a0b0b", 512, 192);
-
-    if (jump) {
-
-        R.pln(
-            new THREE.MeshBasicMaterial({
-                map: jump, transparent: true, depthWrite: false,
-                polygonOffset: true, polygonOffsetFactor: -2
-            }),
-            3.4, 1.1, 7.0, 0.65, 14.72, { ry: Math.PI, keep: true }
-        );
-    }
-
-    const exitTxt = textTex("NO WAY OUT", "#8a0b0b", 512, 192);
-
-    if (exitTxt) {
-
-        R.pln(
-            new THREE.MeshBasicMaterial({
-                map: exitTxt, transparent: true, depthWrite: false,
-                polygonOffset: true, polygonOffsetFactor: -2
-            }),
-            2.8, 1.0, -2.6, 1.9, -7.36, { keep: true }
-        );
-    }
+    // (no blood and no red writing out here any more)
 
     // crows sitting on the wall
     for (let i = 0; i < 10; i++) {
@@ -1035,6 +698,100 @@ export function buildTerrace(
         R.cone = R.cone || null;
 
         R._m(U.cone, m.dark, 0.1, 0.2, 0.1, cx + 0.12, 1.4, cz, { rz: -1.57 });
+    }
+
+    // ----------------------------------------------------
+    // THE TWO KEYS OF THE LOCKED GROUND-FLOOR ROOMS  +  THE PAPER ON THE ROOF
+    //   - key104: on the old rusty cot on the terrace (opens Room 104, the warden's store room)
+    //   - key101: on top of the terrace room, under a stone, with Ramu's page (opens Room 101)
+    //   You reach the roof by the ladder on the east side of the terrace room.
+    // ----------------------------------------------------
+    inventory.define("key104", { name: "Rusty key (Room 104)", kind: "key", icon: "\uD83D\uDDDD\uFE0F", text: "" });
+
+    inventory.define("key101", { name: "Old brass key (Room 101)", kind: "key", icon: "\uD83D\uDDDD\uFE0F", text: "" });
+
+    const keyMesh = (color, x, y, z, ry) => {
+
+        const g = new THREE.Group();
+
+        const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.6, emissive: 0x2a1c08 });
+
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.011, 8, 16), mat);
+
+        ring.rotation.x = Math.PI / 2;
+
+        ring.position.x = -0.1;
+
+        g.add(ring);
+
+        const shaft = new THREE.Mesh(U.box, mat);
+
+        shaft.scale.set(0.16, 0.016, 0.016);
+
+        shaft.position.x = 0.02;
+
+        g.add(shaft);
+
+        for (const dx of [0.07, 0.1]) {
+
+            const tooth = new THREE.Mesh(U.box, mat);
+
+            tooth.scale.set(0.014, 0.016, 0.04);
+
+            tooth.position.set(dx, 0, 0.02);
+
+            g.add(tooth);
+        }
+
+        g.scale.setScalar(1.7);
+
+        g.position.set(x, y, z);
+
+        g.rotation.y = ry;
+
+        scene.add(g);
+
+        return g;
+    };
+
+    {
+        // (v23) the keys lie somewhere different in every new game
+        const ksp = () => (theCase() || {}).kspot || {};
+        // all three places are built; only the one picked for THIS game is active (it changes with every new game)
+        [[-9.5, TERRACE_Y + 0.56, -6.5], [6.9, TERRACE_Y + 0.04, -2.2], [-5.6, TERRACE_Y + 0.04, 5.9]].forEach((S4, i) => {
+            const k4 = keyMesh(0x7a5a30, S4[0], S4[1], S4[2], 0.5);
+            addPickup(interaction, scene, { id: "key104", mesh: k4, x: S4[0], y: S4[1] + 0.06, z: S4[2], size: 0.8, active: () => (ksp().k104 || 0) === i });
+        });
+
+        // the roof: a stone holds down a page, and the key lies beside it
+        const RY = TERRACE_Y + ROOF_Y;
+
+        [[2.3, -11.7], [-3.2, -8.1], [3.2, -8.6]].forEach((S1, i) => {
+            const k1 = keyMesh(0xb08d3a, S1[0], RY + 0.12, S1[1], 1.1);
+            addPickup(interaction, scene, { id: "key101", mesh: k1, x: S1[0], y: RY + 0.2, z: S1[1], size: 0.8, active: () => (ksp().k101 || 0) === i });
+        });
+        const px = 1.3, pz = -11.4;
+        const page = new THREE.Mesh(U.box, m.note);
+        page.scale.set(0.24, 0.008, 0.32);
+        page.position.set(px, RY + 0.115, pz);
+
+        page.rotation.y = 0.4;
+
+        scene.add(page);
+
+        const stone = new THREE.Mesh(U.box, new THREE.MeshStandardMaterial({ color: 0x6a665e, roughness: 1 }));
+
+        stone.scale.set(0.12, 0.07, 0.1);
+
+stone.position.set(px + 0.04, RY + 0.17, pz + 0.04);
+
+        scene.add(stone);
+
+        addReadable(interaction, scene, {
+id: "roof_page", kind: "letter", mesh: page, x: px, y: RY + 0.2, z: pz, size: 0.7,
+            title: "A page held down by a stone",
+            text: "In Ramu's handwriting:\n\n\"This is the highest place in Heaven Hostel. From here I can see the whole compound, and the old graveyard behind the building.\n\nThe warden's cross stands at the back, a little apart from the others. Last night a light moved between the graves. Someone is still down there.\n\nI left the key of Room 101 somewhere on this roof. The boy who slept there saw what happened to the inspector. Read what he wrote. It is hidden under his mattress.\n\nThe key of the warden's store room is down on the terrace, where a tired boy would sit or lie on a hot night.\""
+        });
     }
 
     // lanterns on poles (they flicker)

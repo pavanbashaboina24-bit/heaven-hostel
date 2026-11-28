@@ -30,7 +30,8 @@ const KEY_SPOT_STORE = "hh_keyspot";
 // WHERE the cellar key can be hidden (one is picked at random for every
 // new game):  "stairs", "reception" (the reception desk) or inside the
 // trunk of one of the 24 dorm rooms ("f<floor>r<room>_trunk")
-export const KEY_SPOTS = ["stairs", "reception"];
+export const KEY_SPOTS = ["stairs", "reception", "terrace", "roof"];
+if (typeof window !== "undefined") window.hhKeySpot = () => { try { return inventory.keySpot; } catch (e) { return "?"; } };
 
 import { MAIN_KEY_SPOTS, locks } from "./locks.js";
 import { newCase } from "./gen.js";
@@ -210,6 +211,14 @@ class Inventory {
     }
 
     has(id) { return this.items.has(id); }
+    // (v24) things that are no longer needed vanish from the bag (they come back if they are needed again)
+    spent(id) {
+        if (id === "gate_stone") return this.flags.has("main_unlocked");
+        if (id === "main_key") return this.flags.has("main_unlocked");
+        if (id === "key101") return this.flags.has("unlocked_101");
+        if (id === "key104") return this.flags.has("unlocked_104");
+        return false;
+    }
 
     name(id) { return (this.defs[id] && this.defs[id].name) || id; }
 
@@ -542,7 +551,7 @@ class Inventory {
         p.appendChild(h);
 
         // ---- the things you carry (keys, stone, tools): a tile with an icon each, select one to inspect it ----
-        const tools = [...this.items].filter((id) => !this.readable(id));
+const tools = [...this.items].filter((id) => !this.readable(id) && !this.spent(id));
 
         this.bagTools = tools;
 
@@ -661,7 +670,7 @@ class Inventory {
 
         if (!this.reading) {
 
-            if (e.code === "KeyB" && playing && !e.repeat) {
+            if (e.code === "KeyB" && playing && !e.repeat && !(this.blocked && this.blocked())) {
 
                 e.preventDefault();
 
@@ -1072,9 +1081,13 @@ export function addContainer(interaction, parent, o) {
 
     const itemId = "thing_" + o.id;
 
-    inventory.define(itemId, {
-        name: o.item.title, kind: "thing", text: o.item.text, icon: "\uD83D\uDD0E"
-    });
+    // o.item may be null: then the box holds nothing to take (only the cellar key can be in it)
+    if (o.item) {
+
+        inventory.define(itemId, {
+            name: o.item.title, kind: "thing", text: o.item.text, icon: "\uD83D\uDD0E"
+        });
+    }
 
     const trig = makeTrigger(parent, o.x, o.y, o.z, o.sx, o.sy, o.sz);
 
@@ -1136,7 +1149,7 @@ export function addContainer(interaction, parent, o) {
         sync();
     }
 
-    const take = (title, text, mesh, onKeep) => {
+const take = (title, text, mesh, onKeep, always) => {
 
         hideTrigger(interaction, trig);
 
@@ -1145,7 +1158,7 @@ export function addContainer(interaction, parent, o) {
             interaction.add(trig);
 
             inventory.openReader({
-                title, text, mode: "pickup",
+title, text, mode: "pickup", keepAlways: !!always,
                 onKeep: () => { onKeep(); sync(); },
                 onPut: () => { if (mesh) flyBack(mesh); }
             });
@@ -1160,10 +1173,12 @@ export function addContainer(interaction, parent, o) {
 
             if (hasKey()) return "Press E - Take the cellar key";
 
-            if (!inventory.flag(flagName)) return "Press E - Take the " + o.item.title.toLowerCase();
+            if (o.item && !inventory.flag(flagName)) return "Press E - Take the " + o.item.title.toLowerCase();
 
             return "Press E - Close the " + o.label;
         }
+
+        if (!o.item) return "Press E - Search the " + o.label;
 
         return inventory.flag(flagName) && !hasKey()
             ? "Press E - Search the " + o.label + " (empty)"
@@ -1186,17 +1201,18 @@ export function addContainer(interaction, parent, o) {
             return;
         }
 
-        if (inventory.flag(flagName)) {
+        if (!o.item || inventory.flag(flagName)) {
 
             if (L) setOpen(false);
-            else inventory.say("Nothing else here.");
+            else inventory.say(o.item ? "Nothing else here." : "Nothing useful in here.");
 
             return;
         }
 
         take(
             o.item.title, o.item.text, L && L.thing,
-            () => { inventory.setFlag(flagName); inventory.add(itemId); }
+() => { inventory.setFlag(flagName); inventory.add(itemId); },
+            true   // (v27) a paper from a trunk or drawer always stays in the bag
         );
     };
 

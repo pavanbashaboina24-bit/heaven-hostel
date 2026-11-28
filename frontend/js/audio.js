@@ -991,6 +991,8 @@ class AudioEngine {
 
     // walking up from the gate: a sound from the OTHER SIDE of the door
     doorVoice() {
+        // (the voice at the main door is now the scripted scene in ghostvoice.js)
+        return;
         if (!this.ready) return;
         // the front door is at x 15.25; the sound comes from inside
         const s = this.spatial(13.2, 1.6, 0);
@@ -1218,7 +1220,7 @@ class AudioEngine {
 
         if (!this.sample(key)) return;
 
-        const vol = sf === "stairs" ? 0.95 : sf === "dirt" ? 0.8 : sf === "grass" ? 0.95 : sf === "hostel" ? 0.95 : 0.85;
+        const vol = sf === "stairs" ? 0.95 : sf === "dirt" ? 0.8 : sf === "grass" ? 0.4 : sf === "hostel" ? 0.95 : 0.85;
 
         this.play(key, {
             vol: vol * (running ? 1.1 : 0.9) * (0.88 + Math.random() * 0.24),

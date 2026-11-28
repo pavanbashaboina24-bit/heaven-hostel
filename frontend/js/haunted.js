@@ -187,23 +187,8 @@ function crack(g, x, y, len, col, wid) {
     g.stroke();
 }
 
-function bloodDrips(g, x, y, count, spread, maxLen, col) {
-
-    g.fillStyle = col;
-
-    for (let i = 0; i < count; i++) {
-
-        const px = x + (rnd() - 0.5) * spread;
-        const len = 8 + rnd() * maxLen;
-        const wd = 2 + rnd() * 3;
-
-        g.fillRect(px, y, wd, len);
-
-        g.beginPath();
-        g.arc(px + wd / 2, y + len, wd * 0.9, 0, 6.28);
-        g.fill();
-    }
-}
+// (blood drips on signs, notes and portraits are gone: no blood on every wall)
+function bloodDrips() { }
 
 
 // ---------- wall: dirty, damp, peeling, cracked ----------
@@ -1065,7 +1050,15 @@ function M() {
 
         eyes: new THREE.MeshBasicMaterial({ color: 0xff1a1a }),
 
+        // BLOOD IS RARE NOW: the general blood / hand print / footprint decals are switched off
+        // everywhere (visible:false), and only a few story places use "bloodStory".
         blood: new THREE.MeshStandardMaterial({
+            map: bloodTex(), transparent: true, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2,
+            roughness: 0.3, visible: false
+        }),
+
+        bloodStory: new THREE.MeshStandardMaterial({
             map: bloodTex(), transparent: true, depthWrite: false,
             polygonOffset: true, polygonOffsetFactor: -2,
             roughness: 0.3
@@ -1073,12 +1066,12 @@ function M() {
 
         hand: new THREE.MeshStandardMaterial({
             map: handTex(), transparent: true, depthWrite: false,
-            polygonOffset: true, polygonOffsetFactor: -2
+            polygonOffset: true, polygonOffsetFactor: -2, visible: false
         }),
 
         foot: new THREE.MeshStandardMaterial({
             map: footTex(), transparent: true, depthWrite: false,
-            polygonOffset: true, polygonOffsetFactor: -2
+            polygonOffset: true, polygonOffsetFactor: -2, visible: false
         }),
 
         web: new THREE.MeshBasicMaterial({
@@ -1845,8 +1838,8 @@ function doll(R, x, y, z, yaw) {
 }
 
 // PHONE ONLY: coloured bulbs (the walls are grey, so the colour comes from the light):
-// amber, sickly green, blood pink, cold blue, ghost violet
-const BULB_PAL = [0xffb067, 0xffb067, 0x86e0a0, 0xff6f80, 0x8aa4ff, 0xc98aff];
+// warm amber / old yellow tones only (no purple, pink or blue casts)
+const BULB_PAL = [0xffc27a, 0xffb067, 0xffcf8a, 0xffd9a0];
 
 // the things lying inside every trunk (materials made once)
 let _clutter = null;
@@ -1869,7 +1862,7 @@ function bulb(R, x, z, dead, zoneKey, o) {
 
     o = o || {};
 
-    const tint = PHONE && !o.light ? BULB_PAL[Math.floor(rnd() * BULB_PAL.length)] : null;
+    const tint = null;     // every bulb has the same warm colour on phone and PC (no random tints)
 
     const y = o.y || 3.52;
 
@@ -1893,6 +1886,7 @@ function bulb(R, x, z, dead, zoneKey, o) {
         base: new THREE.Color(dead ? 0x1a1a1a : col),
         zone: zoneKey,
         lvl: 1,
+        steady: !!o.steady,
         lightColor: o.light || tint || 0xffc27a
     };
 
@@ -2146,10 +2140,7 @@ function washroom(R, side, indian, rng) {
 
     R.box(m.porcelain, 0.1, 0.8, 0.1, xw + dirIn * 0.28, 0, 8.95);
 
-    R.pln(
-        m.mirror, 0.5, 0.75, xw + dirIn * 0.03, 1.7, 8.95,
-        { ry: dirIn * Math.PI / 2 }
-    );
+    // (v23: the glass mirror panel on the wall is removed)
 
     // blood on the washroom floor
     R.decal(m.blood, 0.9, 0.9, fx + (rng() - 0.5) * 0.6, 8.9, rng() * 6);
@@ -2401,7 +2392,8 @@ function roomLoot(R, floorNumber, roomNo, deskX, trunkX, W) {
 
         locks.register(() => {
 
-            const here = !!pieceAt(tag) || deskRoll < 0.85;
+            // only a PUZZLE paper lies in a drawer now (no random old letters to collect)
+            const here = !!pieceAt(tag);
 
             // the paper of a solved puzzle is gone
             const pz = paperPuzzle(tag);
@@ -2433,10 +2425,28 @@ function roomLoot(R, floorNumber, roomNo, deskX, trunkX, W) {
             x, 0.815, z, { ry: (lr() - 0.5) * 0.8, keep: true }
         );
 
-        addReadable(R.interaction, R.group, {
-            id: "book_" + tag, title: t.title, text: t.text, kind: "book",
-            mesh, x, y: 0.86, z, size: 0.5
-        });
+        // (just a book lying there: not collectible, no prompt)
+        void t; void mesh;
+    }
+
+    // Room 101 and Room 104: one important paper each (they were locked until now)
+    if (tag === "f1r1" || tag === "f1r4") {
+
+        const doc = tag === "f1r1"
+            ? {
+                id: "student_statement", title: "A frightened boy's statement", kind: "letter",
+                text: "Written in secret, under my mattress. Room 101.\n\nThe week Ramu complained, a man from the trustees came to inspect the hostel. He walked in through the front gate in the afternoon with a leather bag. I carried his tea myself.\n\nHe never came out.\n\nThe warden told us he had left by the evening bus. But that night I saw the caretaker with a shovel behind the building, near the old graveyard. By morning there was a new cross there, and the soil was fresh.\n\nIf anyone finds this: ask what is buried behind Heaven Hostel."
+            }
+            : {
+                id: "warden_log", title: "The warden's log book", kind: "book",
+                text: "WARDEN'S LOG - store room, ground floor\n\nMon: Trustees' inspector expected. He must not read the complaint file.\nTue: Inspector arrived. Kept in my office a long time. Caretaker told to wait outside.\nWed: The inspector's bag burned. Caretaker given extra pay. Boarders told he left by bus.\nThu: A cross put up behind the building. Nobody is to dig there.\nFri: Ramu asked about the inspector. Told him to mind his studies.\n\nIf the boy keeps asking, he will have to be dealt with."
+            };
+
+        const x = deskX - 0.4, z = 10.0;
+
+        const dm = R._m(U.box, m.note, 0.26, 0.012, 0.34, x, 0.815, z, { ry: 0.3, keep: true });
+
+        addReadable(R.interaction, R.group, Object.assign({ mesh: dm, x, y: 0.88, z, size: 0.55 }, doc));
     }
 
     // a loose page on the floor
@@ -2453,16 +2463,16 @@ function roomLoot(R, floorNumber, roomNo, deskX, trunkX, W) {
             { ry: lr() * 6, keep: true }
         );
 
-        addReadable(R.interaction, R.group, {
-            id: "page_" + tag, title: t.title, text: t.text, kind: "letter",
-            mesh, x, y: 0.12, z, size: 0.55
-        });
+        // (a loose page on the floor: decoration only, not collectible, no prompt)
+        void t; void mesh;
     }
 
     // the trunk can be searched  (Room 204's trunk is the locked one - puzzle 2)
     if (tag === "f2r4") {
 
-        pick(TRINKETS);
+
+        // the one place where blood belongs: Ramu's room, beside his trunk
+        R.decal(m.bloodStory, 1.2, 1.2, trunkX + 0.2, 7.0, 0.5);
 
         addStation(R.interaction, R.group, {
             id: "cipher", label: "Try the locked trunk",
@@ -2474,7 +2484,7 @@ function roomLoot(R, floorNumber, roomNo, deskX, trunkX, W) {
         addContainer(R.interaction, R.group, {
             id: tag + "_trunk", label: "trunk",
             x: trunkX, y: 0.28, z: 8.0, sx: 0.74, sy: 0.62, sz: 1.09,
-            item: pick(TRINKETS), lid: R.trunkLid
+            item: null, lid: R.trunkLid
         });
     }
 
@@ -3021,9 +3031,9 @@ export function setupHauntedAtmosphere(scene) {
 
     SCENE = scene;
 
-    scene.background = new THREE.Color(0x020308);
+    scene.background = new THREE.Color(0x0b0a09);
 
-    scene.fog = new THREE.FogExp2(PHONE ? 0x140a26 : 0x070b08, SETTINGS.fogDensity);
+    scene.fog = new THREE.FogExp2(0x0e0d0b, SETTINGS.fogDensity);
 
     ambientLight = new THREE.AmbientLight(0xe6dcc4, SETTINGS.ambient);      // (brightened inside the hostel every frame: see applyLight)
 
@@ -3166,6 +3176,9 @@ export function attachFlashlight(camera) {
 // ======================================================
 
 function zoneOf(p) {
+
+    // the hidden room and the stairs down to it (under the graveyard): calm, always lit
+    if (p.y < -1.5 && p.x < -15) return "M";
 
     // outside in the yard
     if (Math.abs(p.x) > 15 || Math.abs(p.z) > 15) return "Y";
@@ -3394,6 +3407,9 @@ export function updateHaunted(t, dt, camera, playing) {
 
         if (b.dead) continue;
 
+        // steady bulbs (the peaceful hidden room): no flicker, no ghost interference
+        if (b.steady) { b.lvl = 1; b.mat.color.copy(b.base); continue; }
+
         let lvl = 0.85 + 0.15 *
             Math.sin(t * 37 + b.phase) * Math.sin(t * 11 + b.phase * 2);
 
@@ -3470,6 +3486,7 @@ export function updateHaunted(t, dt, camera, playing) {
         const wanted =
             zone === "Y" ? 0.034 :
             zone === "T" ? 0.042 :
+            zone === "M" ? 0.004 :
             outside ? SETTINGS.fogDensity :
             SETTINGS.fogIn;
 
@@ -3480,11 +3497,15 @@ export function updateHaunted(t, dt, camera, playing) {
 
         applyLight();
 
+        // muted grey-brown fog (never purple / blue), the same on phone and PC;
+        // the sky behind it follows so far objects fade into the same colour
         SCENE.fog.color.setRGB(
-            (PHONE ? 0.078 : 0.027) + lightMix * 0.14,
-            (PHONE ? 0.039 : 0.043) + lightMix * 0.14,
-            (PHONE ? 0.149 : 0.031) + lightMix * 0.13
+            0.050 + lightMix * 0.150,
+            0.046 + lightMix * 0.137,
+            0.039 + lightMix * 0.113
         );
+
+        if (SCENE.background && SCENE.background.isColor) SCENE.background.copy(SCENE.fog.color).multiplyScalar(0.8);
     }
 
     // flashlight flickers once in a while

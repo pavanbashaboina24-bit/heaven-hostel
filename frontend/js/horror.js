@@ -643,9 +643,7 @@ function buildHorrorMore(R, rng, mats, anim) {
     }
 
     // graveyard fence posts
-    for (const [x, z] of [[-24.5, -12], [-24.5, -3], [-17.5, -14], [-21, 7]]) {
-        addCrow(x, 1.27, z, rnd() * 6.28);
-    }
+// (v24: no crows round the graveyard fence any more - they hung in the air)
 
     // ---------- the watcher ----------
     const watchMat = new THREE.MeshBasicMaterial({

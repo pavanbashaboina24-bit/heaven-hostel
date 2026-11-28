@@ -428,9 +428,76 @@ export class Player {
 
         this.move(mx, mz);
 
+        this.antiStuck(moving, delta);
+
         this.updateVertical(delta);
 
         this.updateCamera(delta, moving);
+    }
+
+    // ==================================================
+    // ANTI-STUCK  -  the player can never stay stuck.
+    //   If the body is INSIDE something (a door that closed, a collider that grew, a spawn point
+    //   in furniture ...) and you keep trying to walk for 0.3 s, you are slid out to the nearest
+    //   free place, and if there is none, put back on the last place you stood safely.
+    //   Normal walking is never touched: bumping into a wall does not count.
+    // ==================================================
+    antiStuck(moving, delta) {
+
+        if (!this.isBlocked()) {
+
+            this._stuck = 0;
+
+            this._safeT = (this._safeT || 0) + delta;
+
+            if (moving && this.grounded && this._safeT > 0.5) {
+
+                this._safeT = 0;
+
+                this._safe = { x: this.pos.x, y: this.pos.y, z: this.pos.z };
+            }
+
+            return;
+        }
+
+        if (!moving) { this._stuck = 0; return; }
+
+        this._stuck = (this._stuck || 0) + delta;
+
+        if (this._stuck < 0.3) return;
+
+        this._stuck = 0;
+
+        const ox = this.pos.x, oz = this.pos.z;
+
+        for (let r = 0.15; r <= 2.0; r += 0.15) {
+
+            for (let k = 0; k < 16; k++) {
+
+                const a = k * Math.PI / 8;
+
+                this.pos.x = ox + Math.cos(a) * r;
+
+                this.pos.z = oz + Math.sin(a) * r;
+
+                if (!this.isBlocked()) return;
+            }
+        }
+
+        this.pos.x = ox;
+
+        this.pos.z = oz;
+
+        if (this._safe) {
+
+            this.pos.x = this._safe.x;
+
+            this.pos.y = this._safe.y;
+
+            this.pos.z = this._safe.z;
+
+            this.verticalVelocity = 0;
+        }
     }
 
 
@@ -588,6 +655,15 @@ export class Player {
     // ==================================================
 
     hasFloor(x, z, h) {
+
+        // a hole in the ground floor (the stairs down in the graveyard)
+        if (h === 0 && this.collisionSystem.holes) {
+
+            for (const hl of this.collisionSystem.holes) {
+
+                if (hl.on && x >= hl.x0 && x <= hl.x1 && z >= hl.z0 && z <= hl.z1) return false;
+            }
+        }
 
         // the upper floors and the terrace end at the outer walls:
         // step over the edge and you fall (down to the yard)
@@ -947,6 +1023,21 @@ export class Player {
         let roll = 0;
         let shakePitch = 0;
         let shakeYaw = 0;
+
+        // a strong but smooth camera shake that fades out by itself:
+        // player.shakeAmt = 1 is a big hit (gate slam, death, the ground opening)
+        if (this.shakeAmt > 0) {
+
+            const s = this.shakeAmt;
+
+            this.shakeT = (this.shakeT || 0) + delta * 38;
+
+            shakePitch += Math.sin(this.shakeT) * 0.045 * s;
+            shakeYaw += Math.cos(this.shakeT * 0.83) * 0.045 * s;
+            roll += Math.sin(this.shakeT * 1.31) * 0.03 * s;
+
+            this.shakeAmt = Math.max(0, this.shakeAmt - delta * 1.1);
+        }
 
         this.idleTime += delta;
 
