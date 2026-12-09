@@ -69,17 +69,17 @@ export const CLUES = {
 // CHAPTER 1 ENDS: THE STORY
 // ------------------------------------------------------
 export const STORY = [
-    { img: "story_village.jpg", title: "RAMU", text: "RAMU.\n\nA boy from Kothapalli, a small village.\nThe first in his family to study in the city.\nHis mother stitched his shirts. His father sold a cow for his fees." },
+    { img: "story_village.png", title: "RAMU", text: "RAMU.\n\nA boy from Kothapalli, a small village.\nThe first in his family to study in the city.\nHis mother stitched his shirts. His father sold a cow for his fees." },
 
-    { img: "story_arrive.jpg", title: "JUNE", text: "He came to Heaven Hostel in June.\n\nThe first week was quiet. Then the others noticed how he spoke, how he looked, what he wore. In the second week, one boy laughed. The next day, another." },
+    { img: "story_arrive.png", title: "JUNE", text: "He came to Heaven Hostel in June.\n\nThe first week was quiet. Then the others noticed how he spoke, how he looked, what he wore. In the second week, one boy laughed. The next day, another." },
 
-    { img: "story_laugh.jpg", title: "THE LAUGHTER", text: "By the third week the whole hostel had joined in.\n\nThey gave him a name. They hid his books. They locked him out of the only place where he could call home.\n\nHe asked the warden twice to be moved. Twice he was told: 'Boys will be boys.'" },
+    { img: "story_laugh.png", title: "THE LAUGHTER", text: "By the third week the whole hostel had joined in.\n\nThey gave him a name. They hid his books. They locked him out of the only place where he could call home.\n\nHe asked the warden twice to be moved. Twice he was told: 'Boys will be boys.'" },
 
-    { img: "story_night.jpg", title: "ROOM 204", text: "On the night of the 21st of June, Ramu could bear it no more. He died in Room 204 - the room where it all started.\n\nNobody told his family the reason. Nobody went to the village." },
+    { img: "story_night.png", title: "ROOM 204", text: "On the night of the 21st of June, Ramu could bear it no more. He died in Room 204 - the room where it all started.\n\nNobody told his family the reason. Nobody went to the village." },
 
-    { img: "story_ghost_walk.jpg", title: "THE CRYING", text: "After that, the crying began.\n\nA week later, boys started to go missing. One saw a thin figure in the corridor. Within a month the hostel was empty.\n\nHe is not here to hurt anyone.\nHe is here because something he promised his mother was never finished." },
+    { img: "story_ghost_walk.png", title: "THE CRYING", text: "After that, the crying began.\n\nA week later, boys started to go missing. One saw a thin figure in the corridor. Within a month the hostel was empty.\n\nHe is not here to hurt anyone.\nHe is here because something he promised his mother was never finished." },
 
-    { img: "story_chapter2.jpg", title: "CHAPTER 2", text: "You have learned who he was.\n\nNow find out what the hostel still remembers.",
+    { img: "story_chapter2.png", title: "CHAPTER 2", text: "You have learned who he was.\n\nNow find out what the hostel still remembers.",
       fx: ["flicker", "eyes", "fog"] }
 
 ];
@@ -88,57 +88,47 @@ export const STORY = [
 // CHAPTER 2 ENDS: THE LAUGHTER
 // ------------------------------------------------------
 export const STORY3 = [
-    // (v26) the secrets of the hostel, in the order you told them
-    { img: "story_door.jpg", title: "A CHRISTIAN HOSTEL", fx: ["flicker", "fog", "dust"],
+    // (v28) what you learned in chapters 1 and 2, as pictures, in the order it happened (nothing about Ramu before the hostel)
+    { img: "story_arrive.png", title: "A CHRISTIAN HOSTEL", fx: ["dust"],
       text: "Heaven Hostel was a Christian hostel.\n\nRamu was a Hindu. But there was no other hostel near his college, so this was the only roof he had." },
 
-    { img: "story_room.jpg", title: "RAMU'S SECRET ROOM", fx: ["flicker", "dust"],
-      text: "After the hostel had emptied, Ramu built a secret room to keep his things.\n\nIt could be anywhere inside the gate." },
+    { img: "story_laugh.png", title: "THE LAUGHTER", fx: ["dust"],
+      text: "The boys laughed at him every night.\n\nThey locked him out of the only warm place he had." },
 
-    { img: "story_night.jpg", title: "THE PRIEST", fx: ["flicker", "dust"],
-      text: "Because Ramu was a Hindu, the owner of Heaven Hostel called a Hindu priest.\n\nThe priest tied powerful sacred threads, lemons and chillies on the door, with every rite he knew, to stop the ghost from coming out of the hostel." },
+    { img: "story_ghost_walk.png", title: "THE MISSING", fx: ["fog"],
+      text: "Then the students began to go missing.\n\nThey were found buried in the ground at the back of the hostel. So the owner made a graveyard there." },
 
-    { img: "story_room.jpg", title: "THE TRUNKS", fx: ["flicker", "dust"],
-      text: "The old trunks in the rooms are coloured and neat, even now.\n\nThe boys loved them very much, and they kept them that way." },
+    { img: "story_door.png", title: "THE PRIEST", fx: ["dust"],
+      text: "The owner called a Hindu priest, because Ramu was a Hindu.\n\nHe tied sacred threads, lemons and chillies on the door, to stop the ghost from coming out of the hostel." },
 
-    { img: "story_ghost_walk.jpg", title: "THE MISSING", fx: ["eyes", "fog"],
-      text: "The students who went missing were found buried in the ground at the back of the hostel.\n\nSo the owner made a graveyard there, and set up the old cross." },
+    { img: "story_village.png", title: "EVERYONE LEFT", fx: ["dust"],
+      text: "From the day the students went missing, everyone moved away.\n\nOutside the hostel and outside the gate, there are no people and no houses." },
 
-    { img: "story_village.jpg", title: "EMPTY", fx: ["fog", "dust"],
-      text: "From the day the students went missing, everyone left. The people, the shops, the houses - they all moved away.\n\nOutside the hostel and outside the gate, there is nothing now." },
+    { img: "story_room.jpg", title: "RAMU'S SECRET ROOM", fx: ["dust"],
+      text: "After the hostel had emptied, Ramu built a secret room to keep his things.\n\nIt is somewhere inside the gate." },
 
-    { img: "story_laugh.jpg", title: "THE HOSTEL REMEMBERS", fx: ["flicker", "fog", "dust"],
-      card: { kind: "news", head: "Hostel warden: 'Just boys being boys'", sub: "Parents ask why a complaint was never filed.", red: "Two requests to change hostels. Both refused.", side: "r" },
-      text: "The radio still plays what the walls remember.\n\nEvery night, at the same hour, the laughter."},
+    { img: "story_boy.png", title: "THE TRUNKS", fx: ["dust"],
+      text: "The trunks in the rooms are coloured and neat, even now.\n\nThe boys loved them very much." },
 
-    { img: "story_door.jpg", fx: ["flash", "blood", "fog"],
-      text: "They locked him out of the only warm place he had.\n\nThey took his keys. They took his books. They took his name, and gave him a worse one." },
-
-    { img: "story_night.jpg", fx: ["eyes", "flicker", "dust"],
-      text: "He never shouted. He never fought back.\n\nHe sat on the terrace at night, because it was the only place with signal, and said to his mother:\n\n'Amma, I am fine.'" },
-
-    { img: "story_gate.jpg", title: "AN OLDER SECRET", fx: ["fog", "dust", "flicker"],
-      text: "Heaven Hostel kept a secret older than Ramu.\n\nYears before him, a man came through the front gate to ask about the complaints. He was never seen leaving.\n\nThey say the warden buried him behind the building, in the old graveyard, under a cross nobody tends." },
-
-    { img: "story_chapter2.jpg", title: "CHAPTER 3", fx: ["flicker", "eyes", "flash"],
-      text: "You know who laughed.\nYou know who did not stop them.\n\nNow learn what he promised." }
+    { img: "story_wish.png", title: "CHAPTER 3", fx: ["flicker"],
+      text: "You know who laughed. You know who did not stop them.\n\nNow learn what he promised." }
 ];
 
 // ------------------------------------------------------
 // CHAPTER 3 ENDS: THE PROMISE
 // ------------------------------------------------------
 export const STORY4 = [
-    { img: "story_village.jpg", title: "HIS PROMISE", fx: ["dust", "zoom", "fog"],
-      card: { kind: "polaroid", img: "story_boy.jpg", caption: "Ramu, with his mother", side: "l" },
+    { img: "story_village.png", title: "HIS PROMISE", fx: ["dust", "zoom", "fog"],
+      card: { kind: "polaroid", img: "story_boy.png", caption: "Ramu, with his mother", side: "l" },
       text: "Behind the walls: a tin box. A rat who only wanted to eat. A lever that never moved.\n\nAnd a single glass bangle." },
 
     { img: "story_room.jpg", fx: ["flicker", "dust", "shake"],
       text: "His mother had sold her bangles for his fees.\n\nHe saved his tea money for months. One bangle. Then twenty-nine more to go.\n\nHe never finished." },
 
-    { img: "story_door.jpg", title: "BEHIND THE HOSTEL", fx: ["dust", "fog", "flicker"],
+    { img: "story_door.png", title: "BEHIND THE HOSTEL", fx: ["dust", "fog", "flicker"],
       text: "As the last clue falls into place, the ground behind the hostel trembles.\n\nSomething that was buried for years under the old graveyard has opened.\n\nThe air that rises from it smells of dry earth, and of something kind." },
 
-    { img: "story_wish.jpg", title: "THE FINAL CHAPTER", fx: ["flicker", "eyes", "flash", "dust"],
+    { img: "story_wish.png", title: "THE FINAL CHAPTER", fx: ["flicker", "eyes", "flash", "dust"],
       text: "Only one thing is left.\n\nSeven registers on the owner's shelf, for the seven boys who laughed.\nPull them out in the order the diary says." }
 ];
 
@@ -149,7 +139,7 @@ export const LETTER = {
 
 export const ENDING = [
     { img: "story_room.jpg", text: "You lay the letter on the narrow bed, on top of the shirt his mother stitched.\n\nThe bulb stops flickering. For the first time, the little room is quiet." },
-    { img: "story_boy.jpg", text: "A thin boy sits up on the edge of the bed. He is not angry. He is not frightening.\nHe reads the first line, and his shoulders, tight for so many years, finally relax.\n\n'Thank you,' he says. 'Someone asked.'" },
-    { img: "story_freed.jpg", text: "The walls of the room fade like breath on glass.\nYou are standing in the mess hall. The front door stands open, and for the first time since you came in, the hostel lets you go.\n\nBehind you, in a window on the second floor, a thin figure lifts a hand. Then the window is only a window." },
-    { img: "story_village.jpg", title: "THE END", text: "Some days later, a bus stops at Kothapalli.\nUnder the tamarind tree, a woman opens a letter.\n\nTHE END\n\nThank you for playing Heaven Hostel." }
+    { img: "story_boy.png", text: "A thin boy sits up on the edge of the bed. He is not angry. He is not frightening.\nHe reads the first line, and his shoulders, tight for so many years, finally relax.\n\n'Thank you,' he says. 'Someone asked.'" },
+    { img: "story_freed.png", text: "The walls of the room fade like breath on glass.\nYou are standing in the mess hall. The front door stands open, and for the first time since you came in, the hostel lets you go.\n\nBehind you, in a window on the second floor, a thin figure lifts a hand. Then the window is only a window." },
+    { img: "story_village.png", title: "THE END", text: "Some days later, a bus stops at Kothapalli.\nUnder the tamarind tree, a woman opens a letter.\n\nTHE END\n\nThank you for playing Heaven Hostel." }
 ];

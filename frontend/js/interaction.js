@@ -126,11 +126,13 @@ export class InteractionSystem {
 
         this.raycaster.setFromCamera(this.center, this.camera);
 
+        // (v31) an object can say when it may be used at all (userData.enabled): the "Climb up" box of the
+        // cellar reaches up through the floor of Room 106, so from the room above it must not answer
         const hits =
             this.raycaster.intersectObjects(
                 this.interactableObjects,
                 false
-            );
+            ).filter((h) => !h.object.userData.enabled || h.object.userData.enabled());
 
         if (hits.length === 0) {
 
@@ -180,6 +182,8 @@ export class InteractionSystem {
     always() {
 
         for (const o of this.interactableObjects) {
+
+            if (o.userData.enabled && !o.userData.enabled()) continue;
 
             if (o.userData.always && o.userData.always() && this.select(o)) return true;
         }

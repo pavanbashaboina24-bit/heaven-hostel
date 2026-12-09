@@ -4,7 +4,7 @@ import { frameHooks, getPlayer } from "./haunted.js";
 // ======================================================
 // PLACE SOUNDS
 //   the roof wind on the terrace and on the back stairs (assets/sounds/wind.wav)
-//   whispers in Ramu's secret room                       (assets/sounds/whisper_loop.wav)
+//   whispers in Ramu's secret room                       (assets/sounds/whisper_loop.wav - NOT in the folder right now: silent until you add it)
 // They fade in and out softly as you walk in and out of those places.
 // ======================================================
 

@@ -2,7 +2,7 @@ import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
 import {
-    M, U, newBuilder, bulb, plateTex, getPlayer, doll, canvasTexture, placeWeb
+M, U, newBuilder, bulb, plateTex, getPlayer, doll, canvasTexture, placeWeb, blob, crack, applyBoxUV, getDoorMaterial, registerDoor
 } from "./haunted.js";
 
 import { addStation } from "./puzzles.js";
@@ -18,6 +18,8 @@ import { audio } from "./audio.js";
 import { events } from "./events.js";
 
 import { story } from "./story.js";
+import { HATCH, HOLE, FLOOR, STEP, STEPS_X1, TUNNEL, JUNC, DOOR_A, DOOR_B, ROOM_A, ROOM_B, CORR, stepsY } from "./cellarlayout.js";
+import { DZ } from "./layout.js";
 
 
 // ======================================================
@@ -26,7 +28,9 @@ import { story } from "./story.js";
 //   - a locked trapdoor in ONE dorm room (room 6, ground floor,
 //     south side, second room from the left)
 //   - the CELLAR KEY lies on the left staircase
-//   - key opens the padlock, E opens the lid, E climbs down
+//   - key opens the padlock, E opens the lid, E walks you down (v51: 20 stone steps, then a straight tunnel)
+//   - the tunnel ends in a JUNCTION room with TWO DOORS: east = the puzzle room (chalk strokes, diary),
+//     south = the box room (Ramu's tin box).  All the numbers are in cellarlayout.js
 //   - the trapdoor SLAMS SHUT behind you; a ladder climbs back up
 //   - the lid closes again after you leave
 //   - down there: an old abandoned storage room (shelves, crates, broken
@@ -39,14 +43,14 @@ import { story } from "./story.js";
 // ======================================================
 
 // the trapdoor (world position, inside the dorm room, ground floor)
-const HATCH = { x: -3.5, z: 10.5 };
+// (HATCH, FLOOR and the rooms are in cellarlayout.js)
 
 // the cellar sits right under that room
-const FLOOR = -4;
-const CX = -3.5;
-const ZC = 11.0;
-const HX = 2.7;            // half width  (x)
-const HZ = 3.1;            // half length (z)
+
+const CX = ROOM_A.cx;
+const ZC = ROOM_A.cz;
+const HX = ROOM_A.hx;      // half width  (x)
+const HZ = ROOM_A.hz;      // half length (z)
 
 const X0 = CX - HX;
 const X1 = CX + HX;
@@ -62,7 +66,7 @@ let lidOpen = false;
 
 export function buildCellar(scene, collisionSystem, interaction) {
 
-    buildHatch(scene, interaction);
+    buildHatch(scene, collisionSystem, interaction);
 
     buildRoom(scene, collisionSystem, interaction);
 
@@ -73,205 +77,286 @@ export function buildCellar(scene, collisionSystem, interaction) {
 // ======================================================
 // THE TRAPDOOR (top side)
 // ======================================================
-function buildHatch(scene, interaction) {
-
-    const g = new THREE.Group();
-
-    g.position.set(HATCH.x, 0, HATCH.z);
-
-    scene.add(g);
-
+function buildHatch(scene, collisionSystem, interaction) {
+    const cs = collisionSystem;
     const wood = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
-
+    const wood2 = new THREE.MeshStandardMaterial({ color: 0x3a2a1d, roughness: 1 });
     const iron = new THREE.MeshStandardMaterial({
         color: 0x25272a, roughness: 0.7, metalness: 0.4
     });
+    const zc = (HOLE.z0 + HOLE.z1) / 2, W = HOLE.z1 - HOLE.z0, xm = (HOLE.x0 + HOLE.x1) / 2;
+    const lenL = xm - HOLE.x0, lenR = HOLE.x1 - xm;
 
-    const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    let floorCutDone = false;
+    // ---- (v52) cut the stairwell out of the ground floor (the big floor slab becomes four pieces) ----
+    const cutFloor = () => {
+        let floor = null;
+        scene.traverse((o) => { if (!floor && o.userData && o.userData.isFloor && o.userData.floorHeight === 0 && o.geometry && o.geometry.parameters) floor = o; });
+        if (!floor) return false;
+        const gp = floor.geometry.parameters, S2 = gp.width / 2, th = gp.height;
+        const piece = (x0, x1, z0, z1) => {
+            if (x1 - x0 < 0.01 || z1 - z0 < 0.01) return;
+            const geo = new THREE.BoxGeometry(x1 - x0, th, z1 - z0);
+            applyBoxUV(geo, x1 - x0, th, z1 - z0, 3);
+            const m = new THREE.Mesh(geo, floor.material);
+            m.position.set((x0 + x1) / 2, floor.position.y, (z0 + z1) / 2);
+            m.userData.isFloor = true;
+            m.userData.floorHeight = 0;
+            scene.add(m);
+        };
+        piece(-S2, HOLE.x0, -S2, S2);
+        piece(HOLE.x1, S2, -S2, S2);
+        piece(HOLE.x0, HOLE.x1, -S2, HOLE.z0);
+        piece(HOLE.x0, HOLE.x1, HOLE.z1, S2);
+        scene.remove(floor);
+        floorCutDone = true;
+        return true;
+    };
+    // ---- (v53) every other layer that lies at floor level under the room (the lawn ground, merged floor decals ...)
+    //      must have the same opening, or you look down at grass: those surfaces simply do not draw inside the opening ----
+    const carve = () => {
+        const bb = new THREE.Box3();
+        let n = 0;
+        scene.updateMatrixWorld(true);
+        scene.traverse((o) => {
+            if (!o.isMesh || !o.material || o.userData._holeCut || o.userData.isStair) return;
+            for (let a = o; a; a = a.parent) if (a === g) return;        // the lid, the lock and the trigger are ours
+            bb.setFromObject(o);
+            if (bb.max.x < HOLE.x0 || bb.min.x > HOLE.x1 || bb.max.z < HOLE.z0 || bb.min.z > HOLE.z1) return;
+            if (bb.min.y > 0.45 || bb.max.y < -0.6 || bb.min.y < -1.5) return;      // (underground structures are left alone)
+            if (bb.max.x - bb.min.x < 1.0 || bb.max.z - bb.min.z < 1.0) return;
+            o.userData._holeCut = true;
+            for (const mt of (Array.isArray(o.material) ? o.material : [o.material])) {
+                if (!mt || mt.userData._holeCut || mt.isShaderMaterial) continue;
+                mt.userData._holeCut = true;
+                const prev = mt.onBeforeCompile;
+                mt.onBeforeCompile = (sh, rd) => {
+                    if (prev) prev(sh, rd);
+                    if (!sh.vertexShader.includes("#include <begin_vertex>")) return;
+                    sh.vertexShader = "varying vec3 vHoleWP;\n" + sh.vertexShader.replace(
+                        "#include <begin_vertex>",
+                        "#include <begin_vertex>\n vHoleWP = (modelMatrix * vec4(transformed, 1.0)).xyz;"
+                    );
+                    sh.fragmentShader = "varying vec3 vHoleWP;\n" + sh.fragmentShader.replace(
+                        "void main() {",
+                        "void main() {\n if (vHoleWP.x > " + HOLE.x0.toFixed(3) + " && vHoleWP.x < " + HOLE.x1.toFixed(3) +
+                        " && vHoleWP.z > " + HOLE.z0.toFixed(3) + " && vHoleWP.z < " + HOLE.z1.toFixed(3) +
+                        " && vHoleWP.y < 0.45 && vHoleWP.y > -0.6) discard;"
+                    );
+                };
+                const key = mt.customProgramCacheKey ? mt.customProgramCacheKey.bind(mt) : () => "";
+                mt.customProgramCacheKey = () => key() + "|hole";
+                mt.needsUpdate = true;
+                n++;
+            }
+        });
+        return n;
+    };
+    // (cutFloor() and carve() run at the end of this function, once the lid exists)
 
-    const frame = new THREE.Mesh(U.box, iron);
-
-    frame.scale.set(1.12, 0.03, 1.12);
-
-    frame.position.y = 0.016;
-
-    g.add(frame);
-
-    // the hole (shown when the lid is open)
-    const pit = new THREE.Mesh(U.pln, black);
-
-    pit.scale.set(0.98, 0.98, 1);
-
-    pit.rotation.x = -Math.PI / 2;
-
-    pit.position.y = 0.034;
-
-    g.add(pit);
-
-    // lid hinged on the north edge
-    const pivot = new THREE.Group();
-
-    pivot.position.set(0, 0.05, -0.49);
-
-    g.add(pivot);
-
-    const lid = new THREE.Mesh(U.box, wood);
-
-    lid.scale.set(0.98, 0.06, 0.98);
-
-    lid.position.z = 0.49;
-
-    pivot.add(lid);
-
-    for (const dx of [-0.25, 0.25]) {
-
-        const band = new THREE.Mesh(U.box, iron);
-
-        band.scale.set(0.07, 0.075, 0.99);
-
-        band.position.set(dx, 0, 0.49);
-
-        pivot.add(band);
-    }
-
-    const ring = new THREE.Mesh(U.box, iron);
-
-    ring.scale.set(0.18, 0.05, 0.04);
-
-    ring.position.set(0, 0.05, 0.12);
-
-    pivot.add(ring);
-
-    // rusty padlock on the south edge
+    // ---- the two leaves (hinged at the two short ends; they swing up and fall outward onto the floor) ----
+    const g = new THREE.Group();
+    scene.add(g);
+    const mkLeaf = (hingeX, dir, len) => {
+        const pv = new THREE.Group();
+        pv.position.set(hingeX, 0, zc);
+        g.add(pv);
+        const slab = new THREE.Mesh(U.box, wood);
+        slab.scale.set(len - 0.01, 0.07, W + 0.12);
+        slab.position.set(dir * len / 2, 0.035, 0);
+        pv.add(slab);
+        for (let i = 0; i < 4; i++) {
+            const gap = new THREE.Mesh(U.box, wood2);
+            gap.scale.set(0.02, 0.075, W + 0.12);
+            gap.position.set(dir * (0.2 + i * (len - 0.4) / 3), 0.036, 0);
+            pv.add(gap);
+        }
+        for (const dz of [-W * 0.34, W * 0.34]) {
+            const band = new THREE.Mesh(U.box, iron);
+            band.scale.set(len - 0.01, 0.03, 0.1);
+            band.position.set(dir * len / 2, 0.075, dz);
+            pv.add(band);
+        }
+        return pv;
+    };
+    const leafW = mkLeaf(HOLE.x0, 1, lenL), leafE = mkLeaf(HOLE.x1, -1, lenR);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 6, 14), iron);
+    ring.position.set(lenL - 0.35, 0.09, 0);
+    ring.rotation.x = Math.PI / 2;
+    leafW.add(ring);
+    // rusty padlock where the two leaves meet
     const lock = new THREE.Mesh(U.box, iron);
-
-    lock.scale.set(0.12, 0.1, 0.07);
-
-    lock.position.set(0, 0.1, 0.9);
-
+    lock.scale.set(0.1, 0.12, 0.14);
+    lock.position.set(xm, 0.12, zc);
     g.add(lock);
-
-    // invisible E trigger
-    const trig = new THREE.Mesh(
-        U.box, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
-    );
-
-    trig.scale.set(1.15, 0.5, 1.15);
-
-    trig.position.y = 0.25;
-
+    // invisible E trigger over the lid
+    const trig = new THREE.Mesh(U.box, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    trig.scale.set(HOLE.x1 - HOLE.x0, 0.5, W);
+    trig.position.set(xm, 0.25, zc);
     trig.visible = false;
-
     g.add(trig);
-
     interaction.add(trig);
 
+    // ---- the opening in the floor (no floor under you while the lid is open) ----
+    const hole = { x0: HOLE.x0, x1: HOLE.x1, z0: HOLE.z0, z1: HOLE.z1, on: false };
+    cs.holes.push(hole);
+    const OPEN = Math.PI;                     // the leaves fall flat, upside down, onto the floor
+    let ang = 0, target = 0, raf = 0;
+    const apply = () => {
+        leafW.rotation.z = ang; leafE.rotation.z = -ang;
+        leafW.position.y = leafE.position.y = 0.07 * ang / OPEN;     // so that they lie ON the floor, not in it
+    };
+    const stepAnim = () => {
+        raf = 0;
+        const d = target - ang;
+        if (Math.abs(d) < 0.01) { ang = target; apply(); return; }
+        ang += d * 0.12;
+        apply();
+        raf = requestAnimationFrame(stepAnim);
+    };
     const unlocked = () => inventory.flag("cellar_unlocked");
-
-    const refresh = () => {
-
-        pivot.rotation.x = lidOpen ? -1.75 : 0;
-
-        pit.visible = lidOpen;
-
-        lock.visible = !unlocked();
-    };
-
+    const refresh = () => { lock.visible = !unlocked(); hole.on = lidOpen; target = lidOpen ? OPEN : 0; if (!lidOpen) ang = 0; apply(); };
     const setLid = (open, withSound) => {
-
         if (lidOpen === open) return;
-
         lidOpen = open;
-
+        hole.on = open;
+        target = open ? OPEN : 0;
         if (withSound) audio.door("room", HATCH.x, 0, HATCH.z, open);
-
-        refresh();
+        if (!raf) raf = requestAnimationFrame(stepAnim);
     };
-
     refresh();
-
     inventory.resetHooks.push(() => { lidOpen = false; refresh(); });
-
-    // the lid is closed by the cellar code after you pass through
     hatchApi.setLid = setLid;
-
+    // once it is open it stays open: you just walk down the steps
+    trig.userData.enabled = () => !lidOpen;
     trig.userData.getPrompt = () => {
-
-        if (lidOpen) return "Press E - Climb down";
-
         if (!unlocked()) {
-
             return inventory.has("cellar_key")
                 ? "Press E - Unlock the trapdoor"
                 : "Press E - Try the trapdoor";
         }
-
         return "Press E - Open the trapdoor";
     };
-
     trig.userData.interact = () => {
-
-        if (lidOpen) {
-
-            const p = getPlayer();
-
-            if (!p) return;
-
-            audio.ladder();
-
-            events.emit("cellar");
-
-            p.startPath([
-                { x: HATCH.x, y: 0.7, z: HATCH.z, t: 0.5 },
-                { x: HATCH.x, y: FLOOR + 1.7, z: HATCH.z, t: 2.2 }
-            ], 0);
-
-            // ...and the lid slams shut behind you
-            setTimeout(() => {
-
-                setLid(false, true);
-
-                inventory.say("The trapdoor slams shut above you.", 3.5);
-            }, 3300);
-
-            return;
-        }
-
+        if (lidOpen) return;
         if (!unlocked()) {
-
             if (inventory.has("cellar_key")) {
-
                 inventory.remove("cellar_key");
-
                 inventory.setFlag("cellar_unlocked");
-
                 inventory.say("The key turns. The old padlock falls open.");
             }
             else {
-
                 inventory.say(
                     "Locked. The padlock is old and rusted - " +
                     "there must be a key somewhere."
                 );
             }
-
             audio.doorLocked();
-
             refresh();
-
             return;
         }
-
+        lock.visible = false;
         setLid(true, true);
+        inventory.say("Stone steps lead down into the dark. Walk down.", 3);
     };
+    cutFloor();
+    carve();
+    {
+        // the world is built in several steps: try a few more times
+        let tries = 0;
+        const iv = setInterval(() => { if (!floorCutDone) cutFloor(); carve(); if (++tries > 60) clearInterval(iv); }, 500);
+    }
 }
-
 const hatchApi = { setLid: () => {} };
-
 
 // ======================================================
 // THE ROOM UNDERGROUND
 // ======================================================
+
+// (v33) cellar stone + floor pictures (made once; stretched over a small room, so the blocks are big and soft)
+let _cellarStone = null;
+
+function cellarStone() {
+
+    if (_cellarStone) return _cellarStone;
+
+    const mk = (w, h, draw) => canvasTexture(w, h, draw, false);
+
+    const stone = mk(256, 256, (g, w, h) => {
+
+        g.fillStyle = "#2b302e";
+        g.fillRect(0, 0, w, h);
+
+        // big rough blocks with dark mortar
+        for (let y = 0; y < h; y += 40) {
+
+            let x = -((y / 40) % 2) * 36;
+
+            while (x < w) {
+
+                const bw = 60 + Math.random() * 50, v = 0.8 + Math.random() * 0.45;
+
+                g.fillStyle = "rgb(" + Math.round(48 * v) + "," + Math.round(56 * v) + "," + Math.round(53 * v) + ")";
+                g.fillRect(x + 2, y + 2, bw - 4, 36);
+
+                x += bw;
+            }
+        }
+
+        for (let i = 0; i < 1800; i++) {
+
+            const c = 20 + Math.random() * 40;
+
+            g.fillStyle = "rgba(" + c + "," + (c + 4) + "," + (c + 2) + ",0.35)";
+            g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+        }
+
+        // damp: dark wet patches and streaks
+        for (let i = 0; i < 10; i++) blob(g, Math.random() * w, Math.random() * h, 12 + Math.random() * 30, "rgba(4,8,8,0.35)");
+
+        for (let i = 0; i < 6; i++) {
+
+            const x = Math.random() * w, len = 60 + Math.random() * 120;
+
+            const gr = g.createLinearGradient(0, 0, 0, len);
+
+            gr.addColorStop(0, "rgba(6,10,10,0.45)");
+            gr.addColorStop(1, "rgba(6,10,10,0)");
+
+            g.fillStyle = gr;
+            g.fillRect(x, 0, 3 + Math.random() * 6, len);
+        }
+
+        // subtle olive moss, thickest low down
+        for (let i = 0; i < 14; i++) blob(g, Math.random() * w, h * (0.4 + Math.random() * 0.6), 8 + Math.random() * 22, "rgba(104,112,90,0.26)");
+
+        for (let i = 0; i < 5; i++) crack(g, Math.random() * w, Math.random() * h, 6 + Math.random() * 8, "rgba(4,6,6,0.8)", 1.4);
+    });
+
+    const floor = mk(128, 128, (g, w, h) => {
+
+        g.fillStyle = "#121413";
+        g.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 900; i++) {
+
+            const c = 12 + Math.random() * 22;
+
+            g.fillStyle = "rgba(" + c + "," + (c + 2) + "," + (c + 1) + ",0.5)";
+            g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 3);
+        }
+
+        // wet, dark pools and a little moss
+        for (let i = 0; i < 8; i++) blob(g, Math.random() * w, Math.random() * h, 8 + Math.random() * 20, "rgba(2,4,4,0.5)");
+
+        for (let i = 0; i < 6; i++) blob(g, Math.random() * w, Math.random() * h, 5 + Math.random() * 12, "rgba(80,90,66,0.18)");
+    });
+
+    _cellarStone = { stone, floor };
+
+    return _cellarStone;
+}
+
 function buildRoom(scene, collisionSystem, interaction) {
 
     const ctx = {
@@ -284,14 +369,24 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     const m = M();
 
-    const stone = new THREE.MeshStandardMaterial({ color: 0x33362f, roughness: 1 });
+    // (v33) THE CELLAR IS THE DARKEST PLACE: dark charcoal stone with olive moss, near-black damp floor,
+    // aged brown wood, rusted iron.  (haunted.js also lowers the light down here.)
+    const cs = cellarStone();
 
-    const floorM = new THREE.MeshStandardMaterial({ color: 0x1d1b19, roughness: 1 });
+    const stone = new THREE.MeshStandardMaterial({
+        map: cs ? cs.stone : null, bumpMap: cs ? cs.stone : null, bumpScale: 2.2,
+        color: cs ? 0xffffff : 0x2b302e, roughness: 0.97
+    });
 
-    const wood = new THREE.MeshStandardMaterial({ color: 0x3e2a1a, roughness: 1 });
+    const floorM = new THREE.MeshStandardMaterial({
+        map: cs ? cs.floor : null, bumpMap: cs ? cs.floor : null, bumpScale: 1.6,
+        color: cs ? 0xffffff : 0x121413, roughness: 0.86
+    });
+
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3a2818, roughness: 0.95 });
 
     const iron = new THREE.MeshStandardMaterial({
-        color: 0x2a2c2f, roughness: 0.7, metalness: 0.4
+        color: 0x4a3226, roughness: 0.78, metalness: 0.35
     });
 
     const glass = new THREE.MeshStandardMaterial({
@@ -300,11 +395,11 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     const wax = new THREE.MeshStandardMaterial({ color: 0xcfc6a8, roughness: 1 });
 
-    const flame = new THREE.MeshBasicMaterial({ color: 0xff8a2a });
+    const flame = new THREE.MeshBasicMaterial({ color: 0xaab6c4 });
 
     const bone = new THREE.MeshStandardMaterial({ color: 0xcfc8b0, roughness: 0.9 });
 
-    const cloth = new THREE.MeshStandardMaterial({ color: 0x3a1c1c, roughness: 1 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x3a2528, roughness: 1 });
 
     const W = HX * 2 + 0.6;
 
@@ -322,7 +417,15 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     wall(W, 0.3, 0, HZ + 0.15);
 
-    wall(0.3, D, -HX - 0.15, 0);
+    // (v51) the west wall has a DOORWAY (to the junction room): gap 1.1 m wide at local z 1.9 (world z 10.5)
+    {
+        const gz0 = 1.9 - 0.7, gz1 = 1.9 + 0.7;
+        const a0 = -D / 2, a1 = D / 2;
+        wall(0.3, gz0 - a0, -HX - 0.15, (a0 + gz0) / 2);
+        wall(0.3, a1 - gz1, -HX - 0.15, (gz1 + a1) / 2);
+        R.box(stone, 0.3, 0.7, gz1 - gz0, -HX - 0.15, 3.0, 1.9);       // above the door (a normal 3 m door)
+        R.box(floorM, 0.3, 0.1, gz1 - gz0, -HX - 0.15, -0.1, 1.9);     // the threshold
+    }
 
     wall(0.3, D, HX + 0.15, 0);
 
@@ -341,7 +444,7 @@ function buildRoom(scene, collisionSystem, interaction) {
     //   (around the ladder) stays free for the player and the ghost to walk.
     //   local x: -2.7 .. 2.7   local z: -3.1 .. 3.1   ladder at (0, -0.5)
     // ======================================================
-    const rust = new THREE.MeshStandardMaterial({ color: 0x5b3a2a, roughness: 0.85, metalness: 0.5 });
+    const rust = new THREE.MeshStandardMaterial({ color: 0x55341f, roughness: 0.88, metalness: 0.4 });
     const galv = new THREE.MeshStandardMaterial({ color: 0x6b6e6b, roughness: 0.6, metalness: 0.6 });
     const card = new THREE.MeshStandardMaterial({ color: 0x7a6548, roughness: 1 });
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x2e2015, roughness: 1 });
@@ -552,20 +655,7 @@ function buildRoom(scene, collisionSystem, interaction) {
 
     placeWeb(R, HX - 0.02, 2.4, 2.3, 1.2, -Math.PI / 2);
 
-    // ---- the ladder hanging from the trapdoor ----
-    const lx = HATCH.x - CX;
-
-    const lz = HATCH.z - ZC;
-
-    for (const dx of [-0.25, 0.25]) {
-
-        R.box(iron, 0.05, 3.7, 0.05, lx + dx, 0, lz);
-    }
-
-    for (let i = 0; i < 12; i++) {
-
-        R.box(iron, 0.5, 0.035, 0.035, lx, 0.3 + i * 0.3, lz);
-    }
+    // (v51: the ladder is gone - the way down is the stone steps + the tunnel)
 
     // ---- THE 10th PUZZLE: chalk strokes on the four walls + Ramu's tin box ----
     const paintTally = (g, w, h, n, letter) => {
@@ -620,81 +710,212 @@ function buildRoom(scene, collisionSystem, interaction) {
         }
     });
 
-    // the tin box (south-west corner): a lid that springs open when it is solved
-    const tinMat = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.55, metalness: 0.6 });
-
-    const tinX = -HX + 0.65, tinZ = HZ - 0.65;
-
-    R.box(tinMat, 0.6, 0.26, 0.4, tinX, 0.0, tinZ);
-
-    R.collider(0.65, 0.3, 0.45, tinX, 0, tinZ);
-
-    R.box(iron, 0.08, 0.06, 0.02, tinX, 0.2, tinZ - 0.21);
-
-    const lidPivot = new THREE.Group();
-
-    lidPivot.position.set(tinX, 0.26, tinZ + 0.2);
-
-    const lid = new THREE.Mesh(U.box, tinMat);
-
-    lid.scale.set(0.62, 0.04, 0.42);
-
-    lid.position.set(0, 0.02, -0.2);
-
-    lidPivot.add(lid);
-
-    R.group.add(lidPivot);
-
-    const syncLid = () => { lidPivot.rotation.x = story.solved("cellar") ? 1.9 : 0; };
-
-    syncLid();
-
-    inventory.resetHooks.push(syncLid);
-
-    events.on("puzzle-solved", (id) => { if (id === "cellar") syncLid(); });
-
-    addStation(interaction, R.group, { id: "cellar", label: "Open Ramu's tin box", x: tinX, y: 0.3, z: tinZ, sx: 1.1, sy: 0.9, sz: 1.0 });
-
+    // (v51: Ramu's tin box now stands in the BOX ROOM, behind the second door of the junction room)
     // ---- one weak bulb that flickers ----
     bulb(R, 0, 0.2, true, "U", { y: 3.0, top: 3.65 });
 
     R.finish();
 
-    // ---- climb back up ----
-    const up = new THREE.Mesh(
-        U.box, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
-    );
+    // ---- (v51) the passage: steps, tunnel, junction room with two doors, the box room ----
+    buildPassage(scene, collisionSystem, interaction, ctx, { stone, floorM, wood, iron, darkWood, galv, rust, card, sack });
+}
 
-    up.scale.set(1.2, 3.6, 1.2);
+// ======================================================
+// (v51) THE WAY DOWN: stone steps, a straight tunnel, the junction room with two doors, the box room
+//   (all numbers: cellarlayout.js)
+// ======================================================
+function buildPassage(scene, cs, interaction, ctx, mat) {
+    const { stone, floorM, wood, iron, darkWood, rust } = mat;
+    const P = newBuilder(ctx, 0, FLOOR, 0);       // local x / z = world x / z, local y 0 = the cellar floor
+    const zS = STEP.z;
+    const wallBox = (w, h, d, x, yb, z) => { P.box(stone, w, h, d, x, yb, z); P.collider(w, h, d, x, yb, z); };
+    const J = JUNC, B = ROOM_B;
+    const JH = J.h;                                // the junction room, the corridor end and the box room are 3.3 m high (normal doors are 3 m)
+    // ---------- the steps: REAL steps you walk down (isStair boxes, 0.2 up / 0.28 along) ----------
+    const stepGroup = new THREE.Group();
+    for (let i = 0; i < STEP.n - 1; i++) {
+        const top = -STEP.rise * (i + 1), h = top - FLOOR;
+        const s = new THREE.Mesh(U.box, stone);
+        s.scale.set(STEP.run, h, 1.2);
+        s.position.set(STEP.x0 + STEP.run * (i + 0.5), h / 2, zS);       // (local to the passage group, whose y 0 is the cellar floor)
+        s.userData.isStair = true;
+        stepGroup.add(s);
+        cs.add(s);
+    }
+    // the shaft round the steps (walls you cannot walk through)
+    const sx0 = STEP.x0 - 0.1, sx1 = STEPS_X1 + 0.3;
+    for (const dz of [-0.7, 0.7]) wallBox(sx1 - sx0, 4.1, 0.2, (sx0 + sx1) / 2, -0.15, zS + dz);
+    wallBox(0.2, 4.1, 1.6, sx0 - 0.1, -0.15, zS);
+    // the roof of the steps: flat just under the hostel floor (east of the opening), then falling with the steps
+    const fx0 = HOLE.x1 - 0.05;
+    const fx1 = STEP.x0 + (2.6 + 0.12) / (STEP.rise / STEP.run);
+    const sl = STEPS_X1 + STEP.run;
+    P.box(stone, fx1 - fx0, 0.1, 1.6, (fx0 + fx1) / 2, 3.88, zS);
+    {
+        const ax = fx1, ay = -0.12, bx = sl, by = FLOOR + TUNNEL.h;
+        const L = Math.hypot(bx - ax, by - ay), ang = Math.atan2(by - ay, bx - ax);
+        P.box(stone, L, 0.12, 1.6, (ax + bx) / 2, (ay + by) / 2 - FLOOR + 0.07 - 0.06, zS, { rz: ang });
+    }
+    // ---------- the TUNNEL (long, straight) ----------
+    const tL = TUNNEL.x1 - TUNNEL.x0, tC = (TUNNEL.x0 + TUNNEL.x1) / 2, zT = TUNNEL.z;
+    for (const dz of [-1.05, 1.05]) wallBox(tL, 2.8, 0.3, tC, 0, zT + dz);
+    wallBox(tL + 0.3, 0.3, 2.4, tC, 2.6, zT);
+    P.box(floorM, tL, 0.1, TUNNEL.hw * 2, tC, -0.1, zT);
+    cs.platforms.push({ x0: TUNNEL.x0, x1: TUNNEL.x1 + 0.2, z0: zT - TUNNEL.hw, z1: zT + TUNNEL.hw, y: FLOOR });
+    // old timber frames every 3.5 m, water pipes on the wall, puddles, stains, cobwebs
+    const puddleM = new THREE.MeshStandardMaterial({ color: 0x07090b, roughness: 0.04, metalness: 0.3, transparent: true, opacity: 0.85 });
+const stainM = new THREE.MeshBasicMaterial({ color: 0x050706, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+    let seed = 7;
+    const rr = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let x = TUNNEL.x0 + 2.5; x < TUNNEL.x1 - 1; x += 3.5) {
+        for (const dz of [-0.82, 0.82]) P.box(darkWood, 0.16, 2.45, 0.16, x, 0, zT + dz);
+        P.box(darkWood, 0.18, 0.16, 1.8, x, 2.42, zT);
+        P.box(darkWood, 0.14, 0.12, 0.5, x, 2.3, zT - 0.5, { rz: 0.7 });
+        if (rr() < 0.6) placeWeb(P, x, 2.3, zT + (rr() < 0.5 ? -0.8 : 0.8), 0.9, 0);
+    }
+    P.box(iron, tL, 0.09, 0.09, tC, 2.05, zT - 0.86);
+    P.box(rust, tL, 0.06, 0.06, tC, 1.55, zT - 0.87);
+    for (let x = TUNNEL.x0 + 4; x < TUNNEL.x1 - 1; x += 5) P.box(iron, 0.14, 0.2, 0.14, x, 2.0, zT - 0.86);   // pipe clamps
+    for (let x = TUNNEL.x0 + 1.5; x < TUNNEL.x1 - 1; x += 2.2 + rr() * 2) {
+        P.decal(puddleM, 0.7 + rr() * 0.8, 0.5 + rr() * 0.5, x, zT + (rr() - 0.5) * 1.0, rr() * 3);
+        if (rr() < 0.7) P.pln(stainM, 0.6 + rr() * 0.7, 1.2 + rr(), x, 1.2, zT + (rr() < 0.5 ? -0.84 : 0.84), { ry: 0 });
+    }
+    // ---------- the JUNCTION room (two doors) ----------
+    const DW = 1.4;                                              // a normal door: 1.4 wide, 3 m high
+    P.box(floorM, J.x1 - J.x0, 0.1, J.z1 - J.z0, (J.x0 + J.x1) / 2, -0.1, (J.z0 + J.z1) / 2);
+    const jh = JH + 0.3;
+    wallBox(0.3, jh, TUNNEL.z - TUNNEL.hw - (J.z0 - 0.3), J.x0 - 0.15, 0, ((J.z0 - 0.3) + (TUNNEL.z - TUNNEL.hw)) / 2);          // west wall, north of the tunnel
+    wallBox(0.3, jh, (J.z1 + 0.3) - (TUNNEL.z + TUNNEL.hw), J.x0 - 0.15, 0, ((J.z1 + 0.3) + (TUNNEL.z + TUNNEL.hw)) / 2);        // west wall, south of the tunnel
+    P.box(stone, 0.3, jh - 2.8, TUNNEL.hw * 2, J.x0 - 0.15, 2.8, TUNNEL.z);                                                          // above the tunnel mouth
+    wallBox(J.x1 - J.x0 + 0.6, jh, 0.3, (J.x0 - 0.3 + J.x1 + 0.3) / 2, 0, J.z0 - 0.15);                                           // north wall
+    const bx0 = DOOR_B.x - DW / 2, bx1 = DOOR_B.x + DW / 2;                                                                       // south wall with the doorway (second door)
+    wallBox(bx0 - (J.x0 - 0.3), jh, 0.3, ((J.x0 - 0.3) + bx0) / 2, 0, J.z1 + 0.15);
+    wallBox((J.x1 + 0.3) - bx1, jh, 0.3, (bx1 + (J.x1 + 0.3)) / 2, 0, J.z1 + 0.15);
+    P.box(stone, DW, jh - 3.0, 0.3, DOOR_B.x, 3.0, J.z1 + 0.15);
+    wallBox(0.3, jh, 1.3, J.x1 + 0.15, 0, 12.65);                                                                                   // east wall: the puzzle room's own wall covers z 5.2 .. 12.0
+    wallBox(J.x1 - J.x0 + 0.6, 0.3, J.z1 - J.z0 + 0.6, (J.x0 - 0.3 + J.x1 + 0.3) / 2, JH, (J.z0 + J.z1) / 2);                       // ceiling
+    cs.platforms.push({ x0: J.x0 - 0.1, x1: J.x1 + 0.4, z0: J.z0, z1: J.z1 + 0.3, y: FLOOR });
+    // dressing: crates, barrels, a bench, rope, a rusted bucket, timber beams, webs, puddles
+    P.box(wood, 0.9, 0.7, 0.7, J.x0 + 0.7, 0, J.z0 + 0.6); P.collider(0.95, 0.75, 0.75, J.x0 + 0.7, 0, J.z0 + 0.6);
+    P.box(wood, 0.7, 0.55, 0.7, J.x0 + 1.55, 0, J.z0 + 0.5, { ry: 0.3 }); P.collider(0.75, 0.6, 0.75, J.x0 + 1.55, 0, J.z0 + 0.5);
+    P.box(wood, 0.6, 0.5, 0.6, J.x0 + 0.9, 0.7, J.z0 + 0.65, { ry: 0.5 });
+    P.cyl(wood, 0.6, 0.85, J.x1 - 0.5, 0, J.z0 + 0.55); P.collider(0.62, 0.85, 0.62, J.x1 - 0.5, 0, J.z0 + 0.55);
+    for (const yy of [0.2, 0.62]) P.cyl(iron, 0.63, 0.04, J.x1 - 0.5, yy, J.z0 + 0.55);
+    P.cyl(wood, 0.6, 0.85, J.x1 - 1.2, 0, J.z0 + 0.4); P.collider(0.62, 0.85, 0.62, J.x1 - 1.2, 0, J.z0 + 0.4);
+    P.box(darkWood, 1.6, 0.06, 0.4, J.x0 + 1.8, 0.45, J.z1 - 0.3); P.box(darkWood, 0.06, 0.45, 0.36, J.x0 + 1.05, 0, J.z1 - 0.3); P.box(darkWood, 0.06, 0.45, 0.36, J.x0 + 2.55, 0, J.z1 - 0.3);
+    P.collider(1.6, 0.5, 0.45, J.x0 + 1.8, 0, J.z1 - 0.3);
+    P.cyl(rust, 0.28, 0.3, J.x1 - 0.5, 0, J.z1 - 0.45);
+    P.box(mat.sack || mat.card || wood, 0.8, 0.14, 0.6, J.x1 - 1.6, 0, J.z1 - 0.5, { ry: 0.4 });
+    for (const x of [J.x0 + 1.3, J.x0 + 2.7]) { P.box(darkWood, 0.2, JH, 0.2, x, 0, (J.z0 + J.z1) / 2 - 0.0); }
+    P.box(darkWood, J.x1 - J.x0, 0.2, 0.2, (J.x0 + J.x1) / 2, JH - 0.2, (J.z0 + J.z1) / 2);
+    placeWeb(P, J.x0 + 0.05, 3.0, J.z0 + 0.9, 1.4, Math.PI / 2);
+    placeWeb(P, J.x1 - 0.05, 3.0, J.z1 - 0.9, 1.4, -Math.PI / 2);
+    P.decal(puddleM, 1.2, 0.9, (J.x0 + J.x1) / 2 + 0.5, (J.z0 + J.z1) / 2 + 1.0, 0.4);
+    P.decal(puddleM, 0.8, 0.6, J.x0 + 1.2, (J.z0 + J.z1) / 2 - 1.2, 1.2);
+    // ---------- the CORRIDOR behind the second door (8 m) ----------
+    const C = CORR, cLen = C.z1 - C.z0, cMid = (C.z0 + C.z1) / 2;
+    const ch = C.h + 0.3;
+    for (const dx of [-1.05, 1.05]) wallBox(0.3, ch, cLen + 0.3, C.x + dx, 0, cMid + 0.15);
+    wallBox(2.4, 0.3, cLen + 0.3, C.x, C.h, cMid + 0.15);
+    P.box(floorM, C.hw * 2, 0.1, cLen, C.x, -0.1, cMid);
+    cs.platforms.push({ x0: C.x - C.hw, x1: C.x + C.hw, z0: C.z0 - 0.1, z1: C.z1 + 0.2, y: FLOOR });
+    for (let z = C.z0 + 1.5; z < C.z1 - 0.5; z += 3) {
+        for (const dx of [-0.82, 0.82]) P.box(darkWood, 0.16, C.h - 0.15, 0.16, C.x + dx, 0, z);
+        P.box(darkWood, 1.8, 0.16, 0.18, C.x, C.h - 0.18, z);
+        placeWeb(P, C.x + (rr() < 0.5 ? -0.84 : 0.84), 2.4, z + 0.3, 0.9, rr() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+    }
+    for (let z = C.z0 + 1; z < C.z1 - 0.5; z += 2.4) P.decal(puddleM, 0.6 + rr() * 0.5, 0.5, C.x + (rr() - 0.5) * 0.8, z, rr() * 3);
+    // ---------- the BOX ROOM (end of the corridor) ----------
+    const bcx = (B.x0 + B.x1) / 2, bcz = (B.z0 + B.z1) / 2, bh = JH + 0.3;
+    P.box(floorM, B.x1 - B.x0, 0.1, B.z1 - B.z0, bcx, -0.1, bcz);
+    wallBox(0.3, bh, B.z1 - B.z0 + 0.6, B.x0 - 0.15, 0, bcz);
+    wallBox(0.3, bh, B.z1 - B.z0 + 0.6, B.x1 + 0.15, 0, bcz);
+    wallBox(B.x1 - B.x0 + 0.6, bh, 0.3, bcx, 0, B.z1 + 0.15);
+    wallBox((C.x - C.hw) - (B.x0 - 0.3), bh, 0.3, ((B.x0 - 0.3) + (C.x - C.hw)) / 2, 0, B.z0 - 0.15);                                 // north wall, either side of the corridor mouth
+    wallBox((B.x1 + 0.3) - (C.x + C.hw), bh, 0.3, ((C.x + C.hw) + (B.x1 + 0.3)) / 2, 0, B.z0 - 0.15);
+    P.box(stone, C.hw * 2, bh - C.h, 0.3, C.x, C.h, B.z0 - 0.15);
+    wallBox(B.x1 - B.x0 + 0.6, 0.3, B.z1 - B.z0 + 0.3, bcx, JH, bcz + 0.15);
+    cs.platforms.push({ x0: B.x0, x1: B.x1, z0: B.z0 - 0.2, z1: B.z1, y: FLOOR });
+    // Ramu's hideout: a mat, a low crate-table, a stool, a candle stub, two of his drawings
+    const matM = new THREE.MeshStandardMaterial({ color: 0x6b5b45, roughness: 1 });
+    P.box(matM, 1.7, 0.03, 1.1, bcx + 0.2, 0, bcz + 0.3, { ry: 0.15 });
+    P.box(wood, 0.8, 0.45, 0.5, B.x1 - 0.8, 0, B.z1 - 0.6); P.collider(0.85, 0.5, 0.55, B.x1 - 0.8, 0, B.z1 - 0.6);
+    P.box(darkWood, 0.34, 0.04, 0.34, B.x1 - 1.9, 0.38, B.z1 - 0.7); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) P.box(darkWood, 0.04, 0.38, 0.04, B.x1 - 1.9 + a * 0.13, 0, B.z1 - 0.7 + b * 0.13);
+    P.cyl(M().dark, 0.07, 0.1, B.x1 - 0.8, 0.45, B.z1 - 0.6);
+    const drawing = (draw) => new THREE.MeshBasicMaterial({ map: canvasTexture(256, 192, draw, false), color: 0xc8c0b0 });
+    P.pln(drawing((g, w, h) => {
+        g.fillStyle = "#d8d0b8"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#3a3a8a"; g.lineWidth = 4;
+        g.strokeRect(70, 80, 100, 70); g.beginPath(); g.moveTo(60, 80); g.lineTo(120, 30); g.lineTo(180, 80); g.stroke();
+        g.strokeStyle = "#8a2a2a"; g.beginPath(); g.arc(215, 40, 18, 0, 7); g.stroke();
+        g.strokeStyle = "#2a6a2a"; g.beginPath(); g.moveTo(20, 150); g.lineTo(236, 150); g.stroke();
+    }), 0.85, 0.64, B.x0 + 0.04, 1.5, bcz + 0.2, { ry: Math.PI / 2 });
+    P.pln(drawing((g, w, h) => {
+        g.fillStyle = "#d8d0b8"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#222"; g.lineWidth = 5;
+        for (let i = 1; i < 3; i++) { g.beginPath(); g.moveTo(60 + i * 45, 30); g.lineTo(60 + i * 45, 160); g.stroke(); g.beginPath(); g.moveTo(60, 30 + i * 43); g.lineTo(195, 30 + i * 43); g.stroke(); }
+        g.font = "bold 40px Georgia"; g.fillStyle = "#8a2a2a"; g.fillText("X", 70, 70); g.fillText("O", 118, 115); g.fillText("X", 162, 158);
+    }), 0.85, 0.64, B.x1 - 0.04, 1.5, bcz - 0.1, { ry: -Math.PI / 2 });
+    placeWeb(P, B.x0 + 0.05, 3.0, B.z0 + 0.8, 1.5, Math.PI / 2);
+    placeWeb(P, B.x1 - 0.05, 3.0, B.z1 - 0.8, 1.5, -Math.PI / 2);
+    P.decal(puddleM, 0.9, 0.7, bcx - 0.6, bcz - 0.9, 0.7);
+    // ---------- Ramu's tin box (the 10th puzzle): the corner of the box room ----------
+    const tinMat = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.55, metalness: 0.6 });
+    const tinX = B.x0 + 0.75, tinZ = B.z1 - 0.65;
+    P.box(tinMat, 0.6, 0.26, 0.4, tinX, 0.0, tinZ);
+    P.collider(0.65, 0.3, 0.45, tinX, 0, tinZ);
+    P.box(iron, 0.08, 0.06, 0.02, tinX, 0.2, tinZ - 0.21);
+    // ---------- lights (dim: the cellar is darker than the hostel) ----------
+    bulb(P, -2.2, zS, false, "U", { y: 3.4, top: 3.85 });
+    bulb(P, -0.4, zS, false, "U", { y: 2.5, top: 2.95 });
+    for (let x = 5; x < TUNNEL.x1 - 1; x += 7) bulb(P, x, TUNNEL.z, rr() < 0.15, "U", { y: 2.3, top: 2.6 });
+    bulb(P, (J.x0 + J.x1) / 2, (J.z0 + J.z1) / 2, false, "U", { y: JH - 0.4, top: JH });
+    bulb(P, C.x, cMid, false, "U", { y: C.h - 0.3, top: C.h });
+    bulb(P, bcx, bcz, true, "U", { y: JH - 0.4, top: JH });
+    P.finish();
+    const grp = P.group;
+    grp.add(stepGroup);
+    // the tin box lid (a lid that springs open when the puzzle is solved)
+    const lidPivot = new THREE.Group();
+    lidPivot.position.set(tinX, 0.26, tinZ + 0.2);
+    const lid = new THREE.Mesh(U.box, tinMat);
+    lid.scale.set(0.62, 0.04, 0.42);
+    lid.position.set(0, 0.02, -0.2);
+    lidPivot.add(lid);
+    grp.add(lidPivot);
+    const syncLid = () => { lidPivot.rotation.x = story.solved("cellar") ? 1.9 : 0; };
+    syncLid();
+    inventory.resetHooks.push(syncLid);
+    events.on("puzzle-solved", (id) => { if (id === "cellar") syncLid(); });
+    addStation(interaction, grp, { id: "cellar", label: "Open Ramu's tin box", x: tinX, y: 0.3, z: tinZ, sx: 1.1, sy: 0.9, sz: 1.0 });
 
-    up.position.set(lx, 1.8, lz);
-
-    up.visible = false;
-
-    R.group.add(up);
-
-    interaction.add(up);
-
-    up.userData.getPrompt = () => "Press E - Climb up";
-
-    up.userData.interact = () => {
-
-        const p = getPlayer();
-
-        if (!p) return;
-
-        // the lid lifts for you, then falls shut again behind you
-        hatchApi.setLid(true, true);
-
-        audio.ladder();
-
-        p.startPath([
-            { x: HATCH.x, y: 0.9, z: HATCH.z, t: 2.2 },
-            { x: HATCH.x, y: 1.7, z: HATCH.z + 1.2, t: 0.8 }
-        ], 0);
-
-        setTimeout(() => hatchApi.setLid(false, true), 5200);
+    // ---------- the two doors: NORMAL doors, exactly like the doors of the hostel ----------
+    const doorMat = getDoorMaterial();
+    const doors = {};
+    const makeDoor = (id, label, along, cx, cz, openAng) => {
+        const pivot = new THREE.Group();
+        const geo = along === "x" ? new THREE.BoxGeometry(1.4, 3, 0.15) : new THREE.BoxGeometry(0.15, 3, 1.4);
+        const door = new THREE.Mesh(geo, doorMat);
+        if (along === "x") { pivot.position.set(cx - 0.7, FLOOR, cz); door.position.set(0.7, 1.5, 0); }
+        else { pivot.position.set(cx, FLOOR, cz - 0.7); door.position.set(0, 1.5, 0.7); }
+        door.userData.pivot = pivot;
+        door.userData.isOpen = false;
+        const handle = registerDoor(pivot, 0, openAng, false, "room");
+        door.userData.getPrompt = () => "Press E - " + (handle.isOpen ? "Close " : "Open ") + label;
+        door.userData.interact = () => { handle.toggle(); door.userData.isOpen = handle.isOpen; };
+        pivot.add(door);
+        scene.add(pivot);
+        cs.add(door);
+        interaction.add(door);
+        doors[id] = { open: (v) => { handle.setOpen(v); door.userData.isOpen = handle.isOpen; }, handle };
     };
+    // east door of the junction -> the puzzle room (opens into the room)
+    makeDoor("A", "the door", "z", DOOR_A.x, DOOR_A.z, Math.PI / 2);
+    // south door of the junction -> the corridor and the box room (opens away from the junction)
+    makeDoor("B", "the door", "x", DOOR_B.x, DOOR_B.z, -Math.PI / 2);
+    inventory.resetHooks.push(() => { for (const k in doors) { const h = doors[k].handle, was = h.silent; h.silent = true; h.setOpen(false); h.silent = was; } });
+    // Ramu opens them when he comes for you (ghosts.js sends this)
+    events.on("cellar-door-open", (id) => { if (doors[id]) doors[id].open(true); });
 }
 
 // the old diary: read it, then keep it or put it back
@@ -766,7 +987,7 @@ function placeKey(scene, interaction) {
         { spot: "stairs", pos: KEY_POS, ry: 0.6 },
         { spot: "reception", pos: { x: 13.6, y: 1.035, z: -2.2 }, ry: 0.3 },
         // on the seat of the upright chair on the terrace
-        { spot: "terrace", pos: { x: 4.0, y: 12.5, z: 8.0 }, ry: 0.4 },
+        { spot: "terrace", pos: { x: 4.0, y: 12.5, z: 8.0 + DZ }, ry: 0.4 },
         // on top of the terrace room, by the low wall
         { spot: "roof", pos: { x: -3.3, y: 15.5, z: -8.3 }, ry: 1.0 }
     ];

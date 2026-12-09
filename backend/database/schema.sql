@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS players (
 CREATE TABLE IF NOT EXISTS progress (
     player_id   INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
     data        TEXT    NOT NULL,                  -- JSON
-    puzzles     INTEGER NOT NULL DEFAULT 0,        -- how many of the 9 puzzles are solved
+    puzzles     INTEGER NOT NULL DEFAULT 0,        -- how many of the 10 puzzles are solved
     updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 

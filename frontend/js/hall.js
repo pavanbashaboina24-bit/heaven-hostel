@@ -5,13 +5,14 @@ import {
     RB, M, U, anim, mulberry32, placeSpider, hangSpider, placeWeb,
     chair, bulb, textTex, canvasTexture, once, blob, crack,
     bloodDrips, plateTex, mergeMeshes, newBuilder, cabinet, signTex,
-    hideSpot
+    hideSpot, getGrainTexture
 } from "./haunted.js";
 
 import { addReadable, inventory } from "./inventory.js";
 import { locks } from "./locks.js";
 import { addStation } from "./puzzles.js";
 import { addBookcase, addRatHole } from "./secrets.js";
+import { DZ } from "./layout.js";
 import { RECEPTION_NOTE } from "./clues.js";
 
 import { BOOKS } from "./lore.js";
@@ -25,32 +26,35 @@ function H() {
 
     return once("hallMats", () => ({
 
+        // dark walnut furniture (#39271F), faint grain
         wood: new THREE.MeshStandardMaterial({
-            color: 0x4a3524, roughness: 0.85
+            map: getGrainTexture() || null, color: getGrainTexture() ? 0xc9cdcf : 0x39271f, roughness: 0.82
         }),
 
         woodDark: new THREE.MeshStandardMaterial({
-            color: 0x2c1f15, roughness: 0.9
+            color: 0x2a1c16, roughness: 0.88
         }),
 
+        // deep forest green sofas (#35463D)
         sofa: new THREE.MeshStandardMaterial({
-            color: 0x27403c, roughness: 1
+            color: 0x35463d, roughness: 1
         }),
 
         sofaTorn: new THREE.MeshStandardMaterial({
-            color: 0x1a2826, roughness: 1
+            color: 0x232f29, roughness: 1
         }),
 
         felt: new THREE.MeshStandardMaterial({
-            color: 0x1c4a2a, roughness: 0.9
+            color: 0x2c4a36, roughness: 0.95
         }),
 
+        // aged iron (#51504B)
         steel: new THREE.MeshStandardMaterial({
-            color: 0x6d7378, roughness: 0.45, metalness: 0.7
+            color: 0x51504b, roughness: 0.7, metalness: 0.45
         }),
 
         blue: new THREE.MeshStandardMaterial({
-            color: 0x1d4468, roughness: 0.5
+            color: 0x3b4a58, roughness: 0.7
         }),
 
         plate: new THREE.MeshStandardMaterial({
@@ -64,15 +68,16 @@ function H() {
         static: new THREE.MeshBasicMaterial({ color: 0x555555 }),
 
         book: [
-            new THREE.MeshStandardMaterial({ color: 0x5a1f1f }),
-            new THREE.MeshStandardMaterial({ color: 0x1f3a5a }),
-            new THREE.MeshStandardMaterial({ color: 0x3a4a1f }),
-            new THREE.MeshStandardMaterial({ color: 0x5a4a1f }),
+            new THREE.MeshStandardMaterial({ color: 0x5a3236 }),
+            new THREE.MeshStandardMaterial({ color: 0x34444f }),
+            new THREE.MeshStandardMaterial({ color: 0x45502f }),
+            new THREE.MeshStandardMaterial({ color: 0x5a4e34 }),
             new THREE.MeshStandardMaterial({ color: 0x2a2a2a })
         ],
 
+        // muted burgundy rugs (#633B43)
         rug: new THREE.MeshStandardMaterial({
-            color: 0x3a1818, roughness: 1
+            color: 0x633b43, roughness: 1
         }),
 
         redLight: new THREE.MeshBasicMaterial({ color: 0xff2020 })
@@ -514,7 +519,7 @@ function bookshelf(R, x, z, ry, rng) {
 
         const br = mulberry32(Math.round(x * 100 + z * 10) + 777);
 
-        const cover = [0x6a1e1e, 0x1e3a6a, 0x5a4a1e, 0x1e5a3a];
+        const cover = [0x5a3236, 0x34444f, 0x5a4e34, 0x35493d];
 
         for (let k = 0; k < 2; k++) {
 
@@ -583,13 +588,16 @@ function wallPlane(R, mat, w, hgt, x, y, z, ry) {
 export function furnishHall(
     scene, collisionSystem, interaction, floorNumber, floorHeight
 ) {
-
+    // (v55) THE HALL IS THE GARDEN NOW (courtyard.js).  What the hall held moved to the walkways:
+    //   * the hiding cabinets stand on the two door walls (x -7, 0, 7), as before,
+    //   * the mess hall's two puzzles (bookcase, rat hole), the water drum and the dustbin too
+    //     (ground floor),
+    //   * the warden's portrait and the stopped clock hang on the walls of the stair blocks.
+    // Each wall gets its own builder, moved DZ metres so that all the old coordinates still work
+    // (a point at z = -3.4 in the old hall is z = -3.4 - DZ = -8.9 now, on the north door wall).
     const h = H();
-
     const m = M();
-
     const rng = mulberry32(floorNumber * 313 + 99);
-
     const ctx = {
         scene,
         cs: collisionSystem,
@@ -597,197 +605,55 @@ export function furnishHall(
         floorHeight,
         interaction
     };
-
-    const R = newBuilder(ctx, 0, floorHeight, 0);
-
-    // ---------- hiding cabinets along both long walls ----------
+    const RN = newBuilder(ctx, 0, floorHeight, -DZ);     // the north door wall
+    const RS = newBuilder(ctx, 0, floorHeight, DZ);      // the south door wall
+    const RC = newBuilder(ctx, 0, floorHeight, 0);       // the stair blocks (portrait, clock)
+    // ---------- hiding cabinets along both door walls ----------
     for (const x of [-7, 0, 7]) {
-
-        cabinet(R, x, -3.75 + 0.35, 0);
-
-        cabinet(R, x, 3.75 - 0.35, Math.PI);
+        cabinet(RN, x, -3.75 + 0.35, 0);
+        cabinet(RS, x, 3.75 - 0.35, Math.PI);
     }
-
-    // ---------- per-floor furniture ----------
     if (floorNumber === 1) {
-
-        // MESS HALL: long tables with benches
-        const tx = [-7.5, -2.5, 2.5, 7.5];
-
-        tx.forEach((x, i) => {
-
-            const top = table(R, x, 0, 3.0, 0.8);
-
-            bench(R, x, -0.78, 2.8, 0.3, i === 1);
-
-            bench(R, x, 0.78, 2.8, 0.3, false);
-
-            dishes(R, x, 0, 3.0, 0.8, rng, 0.77);
-
-            if (i === 2) {
-
-                R.decal(m.blood, 1.3, 1.3, x, 0, 0.3);
-
-                R.pln(
-                    m.blood, 1.0, 0.7, x, 0.78, 0.1,
-                    { rx: -Math.PI / 2 }
-                );
-            }
-        });
-
         // water drum on a stand (between the cabinet and a room door)
-        R.cyl(h.blue, 0.4, 0.55, 8.7, 0.85, -3.3);
-
-        R.box(h.steel, 0.5, 0.85, 0.5, 8.7, 0, -3.3);
-
-        R.collider(0.5, 1.4, 0.5, 8.7, 0, -3.3);
-
+        RN.cyl(h.blue, 0.4, 0.55, 8.7, 0.85, -3.3);
+        RN.box(h.steel, 0.5, 0.85, 0.5, 8.7, 0, -3.3);
+        RN.collider(0.5, 1.4, 0.5, 8.7, 0, -3.3);
         // dustbin overflowing with rubbish
-        R.cyl(h.steel, 0.42, 0.7, -8.7, 0, 3.3);
-
-        R.collider(0.45, 0.7, 0.45, -8.7, 0, 3.3);
-
+        RS.cyl(h.steel, 0.42, 0.7, -8.7, 0, 3.3);
+        RS.collider(0.45, 0.7, 0.45, -8.7, 0, 3.3);
         for (let i = 0; i < 4; i++) {
-
-            R.pln(
+            RS.pln(
                 M().note, 0.2, 0.25,
                 -8.7 + (rng() - 0.5) * 0.3, 0.74, 3.3 + (rng() - 0.5) * 0.3,
                 { rx: -Math.PI / 2, rz: rng() * 6 }
             );
         }
-
-        // warden portrait + stopped clock on the west wall
+        // warden portrait + stopped clock on the walls of the stair blocks
         const pt = portraitTex();
-
         if (pt) {
-
-            R.pln(
+            RC.pln(
                 new THREE.MeshStandardMaterial({ map: pt, roughness: 0.9 }),
                 0.9, 1.25, -11.28, 1.9, -0.8,
                 { ry: Math.PI / 2, keep: true }
             );
         }
-
         const ck = clockTex();
-
         if (ck) {
-
-            R.pln(
+            RC.pln(
                 new THREE.MeshStandardMaterial({ map: ck, roughness: 0.8 }),
                 0.6, 0.6, 11.28, 2.6, -1.5,
                 { ry: -Math.PI / 2, keep: true }
             );
         }
-    }
-    else if (floorNumber === 2) {
-
-        // COMMON ROOM: sofas, TV, ping-pong table
-        tvUnit(R, -10.8, 0, Math.PI / 2);
-
-        sofa(R, -7.6, 0, -Math.PI / 2);
-
-        sofa(R, -4.6, -1.25, Math.PI);
-
-        // coffee table
-        R.box(h.woodDark, 1.0, 0.04, 0.6, -8.7, 0.4, 0);
-
-        R.collider(1.0, 0.45, 0.6, -8.7, 0, 0);
-
-        // ping-pong table
-        pingpong(R, 5.0, 0);
-
-        // carrom table with stools
-        table(R, 0.8, 0, 1.0, 1.0);
-
-        for (const [sx, sz] of [[0.8, -0.95], [0.8, 0.95], [1.75, 0], [-0.15, 0]]) {
-
-            R.cyl(h.woodDark, 0.34, 0.45, sx, 0, sz);
-        }
-
-        // chairs knocked over
-        chair(R, 2.4, 2.4, true);
-
-        chair(R, -1.5, -1.7, false);
-    }
-    else {
-
-        // STUDY HALL: reading tables + bookshelves
-        const tx = [-6.2, -0.4, 5.4];
-
-        tx.forEach((x, i) => {
-
-            table(R, x, 0, 2.2, 0.9);
-
-            chair(R, x - 0.5, -0.85, i === 1);
-
-            chair(R, x + 0.5, 0.85, false);
-
-            chair(R, x + 0.5, -0.85, false);
-
-            R.box(m.paper, 0.4, 0.04, 0.3, x - 0.4, 0.77, 0.1, { ry: 0.3 });
-
-            R.cyl(m.paper, 0.05, 0.14, x + 0.5, 0.77, -0.2);
-        });
-
-        bookshelf(R, -11.15, -1.0, Math.PI / 2, rng);
-
-        bookshelf(R, -11.15, 0.7, Math.PI / 2, rng);
-
-        bookshelf(R, 11.15, -0.2, -Math.PI / 2, rng);
-
-        bookshelf(R, 11.15, 1.5, -Math.PI / 2, rng);
-
-        // old lamp with a red bulb
-        R.cyl(h.steel, 0.05, 1.5, 3.2, 0, 3.15);
-
-        R.sph(h.redLight, 0.18, 3.2, 1.55, 3.15);
-    }
-
-    // ---------- every hall: dust, blood, webs, writing ----------
-    for (let i = 0; i < 8; i++) {
-
-        R.pln(
-            m.note, 0.25, 0.32,
-            -10 + rng() * 20, 0.015, -3 + rng() * 6,
-            { rx: -Math.PI / 2, rz: rng() * 6 }
-        );
-    }
-
-    for (let i = 0; i < 4; i++) {
-
-        R.box(
-            m.plaster, 0.1 + rng() * 0.15, 0.06, 0.1 + rng() * 0.15,
-            -10 + rng() * 20, 0, -3 + rng() * 6,
-            { ry: rng() * 6 }
-        );
-    }
-
-    placeWeb(R, -11.0, 3.45, -3.6, 1.6, 0);
-
-    placeWeb(R, 11.0, 3.45, 3.6, 1.6, Math.PI);
-
-    placeWeb(R, -5.0, 3.55, 3.7, 1.3, Math.PI);
-
-    placeSpider(R, -11.0, 3.2, -3.55, 1.5, 0, Math.PI / 2);
-
-    placeSpider(R, 5.0, 3.55, 3.7, 1.1, Math.PI, Math.PI / 2);
-
-    hangSpider(R, -3, 2.0, 1.2, 1.1);
-
-    hangSpider(R, 4, -2.0, 0.9, 0.9);
-
-    // the mess hall hides two "do something" puzzles: the bookcase (pull the right
-    // book) and the rat hole (feed the rat) - see secrets.js
-    if (floorNumber === 1) {
-
-        addBookcase(R);
-
-        addRatHole(R);
-
+        // the mess hall's two "do something" puzzles: the bookcase (pull the right
+        // book) and the rat hole (feed the rat) - see secrets.js
+        addBookcase(RS);
+        addRatHole(RN);
         // (the way to Ramu's room is the stone door and stairs in the graveyard: see addGraveEntrance in mystery.js)
     }
-
-    R.finish();
+    RN.finish();
+    RS.finish();
+    RC.finish();
 }
 
 

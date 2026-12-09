@@ -23,6 +23,7 @@ import { LETTERS, BOOKS, TRINKETS }
 import { audio } from "./audio.js";
 
 import { events } from "./events.js";
+import { DZ, DOOR_Z, BUILDING_Z0, BUILDING_Z1, inVoid } from "./layout.js";
 
 // the ghost tells the lights where he is (see ghosts.js)
 export const ghostFx = { x: 0, y: 0, z: 0, power: 0, flashlight: 0 };
@@ -191,222 +192,543 @@ function crack(g, x, y, len, col, wid) {
 function bloodDrips() { }
 
 
-// ---------- wall: dirty, damp, peeling, cracked ----------
+// ======================================================
+// (v33) INTERIOR PALETTE  -  an aged Indian student hostel
+//
+//   walls (ivory)       #C2B49B     lower borders / dado   #633B43 (burgundy)
+//   weathered plaster   #A18E75     floors (slate)         #414744
+//   doors (walnut)      #39271F     furniture (teak)       #493126
+//   accent walls        #68705A     sofa fabric            #35463D
+//   curtains (wine)     #59343A     mattresses             #9B907B
+//   metal (aged iron)   #51504B     light (amber)          #D9A45E
+// ======================================================
+const IN = {
+    ivory: "#C2B49B", burgundy: "#633B43", sand: "#A18E75", slate: "#414744", walnut: "#39271F",
+    teak: "#493126", olive: "#68705A", forest: "#35463D", wine: "#59343A", beige: "#9B907B",
+    iron: "#51504B", amber: "#D9A45E"
+};
 
-function wallTex() {
+// "#rrggbb" -> "rgba(r,g,b,a)" (k = darker / lighter)
+function hx(hex, a, k) {
 
-    return once("wallTex", () =>
-        canvasTexture(512, 512, (g, w, h) => {
+    k = k === undefined ? 1 : k;
 
-            g.fillStyle = "#5d5a52";
-            g.fillRect(0, 0, w, h);
+    const n = parseInt(hex.slice(1), 16);
 
-            for (let i = 0; i < 3500; i++) {
+    const c = (s) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k)));
 
-                const r = 60 + rnd() * 60;
-
-                g.fillStyle =
-                    "rgba(" + r + "," + r + "," + (r - 8) + "," +
-                    (0.05 + rnd() * 0.08) + ")";
-
-                g.fillRect(
-                    rnd() * w, rnd() * h,
-                    1 + rnd() * 3, 1 + rnd() * 3
-                );
-            }
-
-            for (let i = 0; i < 8; i++) {
-
-                const x = rnd() * w;
-                const wd = 30 + rnd() * 90;
-
-                const gr = g.createLinearGradient(
-                    0, 0, 0, h * (0.3 + rnd() * 0.5)
-                );
-
-                gr.addColorStop(0, "rgba(28,36,26,0.6)");
-                gr.addColorStop(1, "rgba(28,36,26,0)");
-
-                g.fillStyle = gr;
-                g.fillRect(x, 0, wd, h);
-            }
-
-            for (let i = 0; i < 7; i++) {
-
-                blob(
-                    g, rnd() * w, rnd() * h, 25 + rnd() * 45,
-                    "rgba(150,142,120,0.28)"
-                );
-
-                blob(
-                    g, rnd() * w, rnd() * h, 15 + rnd() * 30,
-                    "rgba(20,16,12,0.35)"
-                );
-            }
-
-            const bg = g.createLinearGradient(0, h, 0, h - 150);
-
-            bg.addColorStop(0, "rgba(22,28,18,0.7)");
-            bg.addColorStop(1, "rgba(22,28,18,0)");
-
-            g.fillStyle = bg;
-            g.fillRect(0, h - 150, w, 150);
-
-            for (let i = 0; i < 5; i++) {
-
-                crack(
-                    g, rnd() * w, rnd() * h,
-                    8 + rnd() * 14,
-                    "rgba(12,10,8,0.75)", 1 + rnd() * 1.5
-                );
-            }
-
-            // ---- decades of neglect: long brown water stains running down from the ceiling ----
-            for (let i = 0; i < 6; i++) {
-
-                const x = rnd() * w, wd = 5 + rnd() * 16, len = 120 + rnd() * 300;
-
-                const gr = g.createLinearGradient(0, 0, 0, len);
-
-                gr.addColorStop(0, "rgba(74,54,30,0.42)");
-                gr.addColorStop(0.7, "rgba(66,48,28,0.22)");
-                gr.addColorStop(1, "rgba(60,44,26,0)");
-
-                g.fillStyle = gr;
-
-                g.beginPath();
-                g.moveTo(x, 0);
-                g.lineTo(x + wd, 0);
-                g.lineTo(x + wd * 0.5 + (rnd() - 0.5) * 8, len);
-                g.lineTo(x - wd * 0.2, len * 0.9);
-                g.fill();
-
-                g.fillStyle = "rgba(48,34,20,0.35)";
-                g.beginPath(); g.ellipse(x + wd * 0.35, len, wd * 0.5, 4 + rnd() * 5, 0, 0, Math.PI * 2); g.fill();
-            }
-
-            // ---- peeling paint: the plaster shows underneath, the old paint curls at the edge ----
-            for (let i = 0; i < 9; i++) {
-
-                const cx = rnd() * w, cy = rnd() * h, rr = 14 + rnd() * 34;
-
-                g.fillStyle = "rgba(78,70,58,0.8)";
-                g.beginPath();
-                for (let k = 0; k < 9; k++) {
-
-                    const a = (k / 9) * Math.PI * 2, rad = rr * (0.55 + rnd() * 0.6);
-
-                    if (k === 0) g.moveTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
-                    else g.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
-                }
-                g.closePath();
-                g.fill();
-
-                g.strokeStyle = "rgba(128,120,98,0.55)";
-                g.lineWidth = 2;
-                g.stroke();
-
-                g.fillStyle = "rgba(34,28,22,0.35)";
-                g.beginPath(); g.ellipse(cx + rr * 0.2, cy + rr * 0.3, rr * 0.5, rr * 0.3, 0.4, 0, Math.PI * 2); g.fill();
-            }
-
-            // ---- mould: dark olive speckle clusters, thickest near the floor and in the damp ----
-            for (let k = 0; k < 16; k++) {
-
-                const cx = rnd() * w, cy = rnd() < 0.6 ? h - rnd() * 140 : rnd() * h;
-
-                for (let i = 0; i < 40; i++) {
-
-                    g.fillStyle = "rgba(" + (24 + rnd() * 22) + "," + (36 + rnd() * 24) + ",20," + (0.25 + rnd() * 0.4) + ")";
-                    g.fillRect(cx + (rnd() - 0.5) * 46, cy + (rnd() - 0.5) * 30, 1 + rnd() * 3, 1 + rnd() * 3);
-                }
-            }
-
-            // ---- salt bloom where the damp dries ----
-            for (let i = 0; i < 6; i++) blob(g, rnd() * w, rnd() * h, 10 + rnd() * 24, "rgba(190,184,164,0.12)");
-
-        }, true)
-    );
+    return "rgba(" + c(16) + "," + c(8) + "," + c(0) + "," + a + ")";
 }
 
-function floorTex() {
+// shapes that can be drawn twice (once in colour, once in the height picture for the normal map)
+function blobPts(x, y, r) {
 
-    return once("floorTex", () =>
-        canvasTexture(512, 512, (g, w, h) => {
+    const p = [];
 
-            const t = 128;
+    for (let i = 0; i < 10; i++) {
 
-            for (let y = 0; y < 4; y++) {
-                for (let x = 0; x < 4; x++) {
+        const a = (i / 10) * 6.283, rr = r * (0.6 + rnd() * 0.7);
 
-                    const v = 52 + rnd() * 22;
+        p.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]);
+    }
 
-                    g.fillStyle =
-                        "rgb(" + v + "," + (v + 2) + "," + (v - 4) + ")";
-
-                    g.fillRect(x * t, y * t, t, t);
-                }
-            }
-
-            g.strokeStyle = "rgba(8,8,8,0.9)";
-            g.lineWidth = 3;
-
-            for (let i = 0; i <= 4; i++) {
-
-                g.beginPath();
-                g.moveTo(i * t, 0);
-                g.lineTo(i * t, h);
-                g.stroke();
-
-                g.beginPath();
-                g.moveTo(0, i * t);
-                g.lineTo(w, i * t);
-                g.stroke();
-            }
-
-            for (let i = 0; i < 9; i++) {
-
-                blob(
-                    g, rnd() * w, rnd() * h, 20 + rnd() * 50,
-                    "rgba(12,10,6,0.35)"
-                );
-            }
-
-            for (let i = 0; i < 4; i++) {
-
-                crack(
-                    g, rnd() * w, rnd() * h, 7 + rnd() * 10,
-                    "rgba(5,5,5,0.8)", 1.5
-                );
-            }
-
-            // ---- dirty floors: damp patches, grime, dried water rings, scattered debris ----
-            for (let i = 0; i < 9; i++) blob(g, rnd() * w, rnd() * h, 18 + rnd() * 44, "rgba(26,30,22,0.28)");
-
-            for (let i = 0; i < 5; i++) {
-
-                const x = rnd() * w, y = rnd() * h, r2 = 10 + rnd() * 26;
-
-                g.strokeStyle = "rgba(90,74,50,0.28)";
-                g.lineWidth = 2;
-                g.beginPath(); g.arc(x, y, r2, 0, Math.PI * 2); g.stroke();
-            }
-
-            for (let i = 0; i < 160; i++) {
-
-                const c = 30 + rnd() * 70;
-
-                g.fillStyle = "rgba(" + c + "," + (c - 6) + "," + (c - 12) + "," + (0.35 + rnd() * 0.4) + ")";
-                g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 2);
-            }
-
-        }, true)
-    );
+    return p;
 }
 
-function doorTex() {
+function crackPts(x, y, len) {
 
-    return once("doorTex", () =>
+    const p = [[x, y]];
+
+    let a = rnd() * 6.28;
+
+    for (let i = 0; i < len; i++) {
+
+        a += (rnd() - 0.5) * 1.1;
+
+        x += Math.cos(a) * (5 + rnd() * 9);
+
+        y += Math.sin(a) * (5 + rnd() * 9);
+
+        p.push([x, y]);
+    }
+
+    return p;
+}
+
+function pathPts(g, p, close) {
+
+    g.beginPath();
+
+    p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
+
+    if (close) g.closePath();
+}
+
+function fillPts(g, p, st) { g.fillStyle = st; pathPts(g, p, true); g.fill(); }
+
+function strokePts(g, p, st, lw, close) { g.strokeStyle = st; g.lineWidth = lw; pathPts(g, p, close); g.stroke(); }
+
+// ONE painting -> a colour texture AND a normal map (made from the height picture, once, at start)
+function pairTex(w, h, paint, strength, repeat, withRough) {
+
+    const a = makeCanvas(w, h), b = makeCanvas(w, h);
+
+    if (!a || !b) return null;
+
+    // (v34) optional third picture: roughness (the GREEN channel is read by three.js)
+    const rc = withRough ? makeCanvas(w, h) : null;
+
+    if (withRough && !rc) return null;
+
+    b.ctx.fillStyle = "rgb(128,128,128)";
+
+    b.ctx.fillRect(0, 0, w, h);
+
+    if (rc) { rc.ctx.fillStyle = "rgb(0,200,0)"; rc.ctx.fillRect(0, 0, w, h); }
+
+    paint(a.ctx, b.ctx, w, h, rc && rc.ctx);
+
+    const src = b.ctx.getImageData(0, 0, w, h).data;
+
+    const out = makeCanvas(w, h);
+
+    const img = out.ctx.createImageData(w, h);
+
+    const H = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+
+            const dx = (H(x + 1, y) - H(x - 1, y)) * strength;
+
+            const dy = (H(x, y + 1) - H(x, y - 1)) * strength;
+
+            const l = Math.hypot(dx, dy, 1);
+
+            const i = (y * w + x) * 4;
+
+            img.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+            img.data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+            img.data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+            img.data[i + 3] = 255;
+        }
+    }
+
+    out.ctx.putImageData(img, 0, 0);
+
+    const map = new THREE.CanvasTexture(a.c);
+
+    const normal = new THREE.CanvasTexture(out.c);
+
+    for (const t of [map, normal]) {
+
+        if (repeat) { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; }
+
+        t.anisotropy = 4;
+    }
+
+    map.colorSpace = THREE.SRGBColorSpace;
+
+    normal.colorSpace = THREE.NoColorSpace;
+
+    if (rc) {
+
+        const rough = new THREE.CanvasTexture(rc.c);
+
+        if (repeat) { rough.wrapS = THREE.RepeatWrapping; rough.wrapT = THREE.RepeatWrapping; }
+
+        rough.colorSpace = THREE.NoColorSpace;
+
+        return { map, normal, rough };
+    }
+
+    return { map, normal };
+}
+
+// (v34) FLOOR / TERRACE pictures carry DATA, not colour: R = which tile this is (0 = worn .. 1 = sandstone),
+// G = fine detail (grain, scratches, grout = dark).  The shader turns that into the palette of the zone
+// (see floorCode / terraceCode), so a tile keeps its own tone but every zone gets its own colours.
+function encodeTileData(set, q, n) {
+
+    if (!set) return set;
+
+    const c = set.map.image, ctx = c.getContext("2d"), w = c.width, h = c.height;
+
+    const im = ctx.getImageData(0, 0, w, h), d = im.data, t = w / n;
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+
+            const i = (y * w + x) * 4;
+
+            const g = d[i];
+
+            d[i] = Math.round(q[Math.floor(y / t) * n + Math.floor(x / t)] * 255);
+            d[i + 1] = g;
+            d[i + 2] = g;
+        }
+    }
+
+    ctx.putImageData(im, 0, 0);
+
+    set.map.colorSpace = THREE.NoColorSpace;
+
+    set.map.needsUpdate = true;
+
+    return set;
+}
+
+const grey = (v, a) => "rgba(" + Math.round(v * 255) + "," + Math.round(v * 255) + "," + Math.round(v * 255) + "," + (a === undefined ? 1 : a) + ")";
+
+// a scratch / scuff: thin, short, in the colour picture and the height picture
+function scratchMark(g, n, x, y, len, ang, light) {
+
+    const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
+
+    g.strokeStyle = light ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.16)";
+    g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+
+    n.strokeStyle = "rgb(104,104,104)";
+    n.lineWidth = 1.1;
+    n.beginPath(); n.moveTo(x, y); n.lineTo(x2, y2); n.stroke();
+}
+
+// a crack with a branch or two, in both pictures
+function crackSet(g, n, x, y, len, dark) {
+
+    const c = crackPts(x, y, len);
+
+    strokePts(g, c, "rgba(20,20,20," + dark + ")", 1.3);
+    strokePts(n, c, "rgb(52,52,52)", 2.4);
+
+    for (let k = 2; k < c.length - 1; k += 2 + Math.floor(rnd() * 3)) {
+
+        if (rnd() < 0.55) {
+
+            const b = crackPts(c[k][0], c[k][1], 2 + Math.floor(rnd() * 4));
+
+            strokePts(g, b, "rgba(20,20,20," + dark * 0.7 + ")", 0.9);
+            strokePts(n, b, "rgb(70,70,70)", 1.6);
+        }
+    }
+}
+
+// ---------- walls: a NEUTRAL detail picture (the paint colour of each floor is added in the shader) ----------
+// aged plaster: grain, mottling, ceiling-leak stains, peeling paint over the pale plaster, fine cracks, salt, damp
+
+const wallSet = () => once("wallSet", () => pairTex(512, 512, (g, n, w, h) => {
+
+    g.fillStyle = "rgb(238,233,224)";
+    g.fillRect(0, 0, w, h);
+
+    // big soft mottling: faded and darker paint
+    for (let i = 0; i < 40; i++) {
+
+        fillPts(g, blobPts(rnd() * w, rnd() * h, 24 + rnd() * 60), rnd() < 0.5 ? "rgba(255,252,244,0.14)" : "rgba(150,128,100,0.12)");
+    }
+
+    // grain of the plaster (also in the height picture)
+    for (let i = 0; i < 5200; i++) {
+
+        const x = rnd() * w, y = rnd() * h, s = 1 + rnd() * 3, c = 190 + rnd() * 65;
+
+        g.fillStyle = "rgba(" + c + "," + (c - 4) + "," + (c - 12) + "," + (0.05 + rnd() * 0.08) + ")";
+        g.fillRect(x, y, s, s);
+
+        const v = 90 + rnd() * 80;
+
+        n.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.4)";
+        n.fillRect(x, y, s, s);
+    }
+
+    // long brown water stains running down from the ceiling
+    for (let i = 0; i < 7; i++) {
+
+        const x = rnd() * w, wd = 5 + rnd() * 16, len = 120 + rnd() * 300;
+
+        const gr = g.createLinearGradient(0, 0, 0, len);
+
+        gr.addColorStop(0, "rgba(122,92,58,0.34)");
+        gr.addColorStop(0.7, "rgba(112,84,54,0.18)");
+        gr.addColorStop(1, "rgba(110,82,52,0)");
+
+        g.fillStyle = gr;
+
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x + wd, 0);
+        g.lineTo(x + wd * 0.5 + (rnd() - 0.5) * 8, len);
+        g.lineTo(x - wd * 0.2, len * 0.9);
+        g.fill();
+
+        g.fillStyle = "rgba(96,70,44,0.30)";
+        g.beginPath(); g.ellipse(x + wd * 0.35, len, wd * 0.5, 4 + rnd() * 5, 0, 0, 6.283); g.fill();
+    }
+
+    // salt bloom and damp / olive mould patches
+    for (let i = 0; i < 6; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 10 + rnd() * 24), "rgba(238,232,214,0.16)");
+
+    for (let i = 0; i < 8; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 14 + rnd() * 30), hx(IN.olive, 0.15));
+
+    // peeling paint: the pale sandstone plaster shows underneath, the old paint curls at the edge
+    for (let i = 0; i < 8; i++) {
+
+        const p = blobPts(rnd() * w, rnd() * h, 8 + rnd() * 18);
+
+        fillPts(g, p, "rgba(190,174,146,0.92)");
+        fillPts(g, p.map((q) => [q[0] + 2, q[1] + 3]), "rgba(60,44,30,0.10)");
+        strokePts(g, p, "rgba(255,250,238,0.28)", 1.6, true);
+        strokePts(g, p.map((q) => [q[0] + 1.5, q[1] + 2.5]), "rgba(60,44,30,0.24)", 1.4, true);
+
+        fillPts(n, p, "rgb(92,92,92)");
+        strokePts(n, p, "rgb(205,205,205)", 2.5, true);
+    }
+
+    // fine plaster cracks, some with a branch
+    for (let i = 0; i < 7; i++) {
+
+        const c = crackPts(rnd() * w, rnd() * h, 6 + rnd() * 12);
+
+        strokePts(g, c, "rgba(54,42,34,0.78)", 1.1);
+
+        strokePts(n, c, "rgb(28,28,28)", 2);
+
+        if (rnd() < 0.5) {
+
+            const b = crackPts(c[3][0], c[3][1], 3 + rnd() * 5);
+
+            strokePts(g, b, "rgba(54,42,34,0.6)", 0.9);
+
+            strokePts(n, b, "rgb(40,40,40)", 1.6);
+        }
+    }
+
+}, 2.2, true));
+
+function wallTex() { const s = wallSet(); return s && s.map; }
+
+function wallNormal() { const s = wallSet(); return s && s.normal; }
+
+// ---------- floors (v34): square 0.75 m tiles, recessed grout, scratches, chips, hairline cracks, dirt ----------
+// (a DATA picture: see encodeTileData.  Tile size never changes: 4 x 4 tiles per picture, UV scale untouched)
+const floorSet = () => once("floorSet", () => {
+
+    const N = 4, q = new Float32Array(N * N);
+
+    const set = pairTex(512, 512, (g, n, w, h) => {
+
+        const t = w / N;
+
+        g.fillStyle = grey(0.4);
+        g.fillRect(0, 0, w, h);
+
+        for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+
+                q[y * N + x] = Math.pow(rnd(), 1.2);
+
+                g.fillStyle = grey(0.86 + rnd() * 0.05);
+                g.fillRect(x * t, y * t, t, t);
+
+                // dirt gathers along the edges of every tile, the middle is worn a little paler
+                const cx = x * t + t / 2, cy = y * t + t / 2;
+
+                const gr = g.createRadialGradient(cx, cy, t * 0.12, cx, cy, t * 0.78);
+
+                gr.addColorStop(0, "rgba(255,255,255,0.06)");
+                gr.addColorStop(1, "rgba(0,0,0,0.13)");
+
+                g.fillStyle = gr;
+                g.fillRect(x * t, y * t, t, t);
+
+                // each tile sits a hair higher or lower and leans a little: an old, slightly uneven floor
+                const hb = 138 + (rnd() - 0.5) * 12;
+
+                const lg = n.createLinearGradient(x * t, y * t, x * t + t * (rnd() - 0.5) * 2, y * t + t);
+
+                lg.addColorStop(0, "rgb(" + Math.round(hb - 4) + "," + Math.round(hb - 4) + "," + Math.round(hb - 4) + ")");
+                lg.addColorStop(1, "rgb(" + Math.round(hb + 4) + "," + Math.round(hb + 4) + "," + Math.round(hb + 4) + ")");
+
+                n.fillStyle = lg;
+                n.fillRect(x * t, y * t, t, t);
+
+                // scratches and scuffs
+                const sc = Math.floor(rnd() * 4);
+
+                for (let k = 0; k < sc; k++) scratchMark(g, n, x * t + 12 + rnd() * (t - 24), y * t + 12 + rnd() * (t - 24), 8 + rnd() * 34, rnd() * 6.283, rnd() < 0.5);
+            }
+        }
+
+        // fine grain of the glaze / cement (also in the height picture: natural roughness)
+        for (let i = 0; i < 3200; i++) {
+
+            const x = rnd() * w, y = rnd() * h, s2 = 1 + rnd() * 2.2, c = 150 + rnd() * 105;
+
+            g.fillStyle = "rgba(" + c + "," + c + "," + c + "," + (0.05 + rnd() * 0.08) + ")";
+            g.fillRect(x, y, s2, s2);
+
+            const v = 96 + rnd() * 70;
+
+            n.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.45)";
+            n.fillRect(x, y, s2, s2);
+        }
+
+        // soft dirt and old damp stains
+        for (let i = 0; i < 14; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 16 + rnd() * 46), rnd() < 0.7 ? "rgba(60,54,46,0.16)" : "rgba(255,255,255,0.07)");
+
+        for (let i = 0; i < 4; i++) {
+
+            g.strokeStyle = "rgba(70,58,44,0.20)";
+            g.lineWidth = 1.6;
+            g.beginPath(); g.arc(rnd() * w, rnd() * h, 10 + rnd() * 26, 0, 6.283); g.stroke();
+        }
+
+        // recessed grout: dark, with a soft shoulder in the height picture (so the normal map shows the joint)
+        for (let i = 0; i <= N; i++) {
+
+            g.strokeStyle = grey(0.40);
+            g.lineWidth = 5.5;
+            g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, h); g.stroke();
+            g.beginPath(); g.moveTo(0, i * t); g.lineTo(w, i * t); g.stroke();
+
+            n.strokeStyle = "rgb(112,112,112)";
+            n.lineWidth = 10;
+            n.beginPath(); n.moveTo(i * t, 0); n.lineTo(i * t, h); n.stroke();
+            n.beginPath(); n.moveTo(0, i * t); n.lineTo(w, i * t); n.stroke();
+
+            n.strokeStyle = "rgb(58,58,58)";
+            n.lineWidth = 5.5;
+            n.beginPath(); n.moveTo(i * t, 0); n.lineTo(i * t, h); n.stroke();
+            n.beginPath(); n.moveTo(0, i * t); n.lineTo(w, i * t); n.stroke();
+        }
+
+        // dirt packed into the grout
+        for (let i = 0; i < 260; i++) {
+
+            const along = rnd() * w, line = Math.floor(rnd() * N) * t;
+
+            const horiz = rnd() < 0.5;
+
+            g.fillStyle = "rgba(20,18,14," + (0.12 + rnd() * 0.2) + ")";
+            g.fillRect(horiz ? along : line - 2, horiz ? line - 2 : along, 1 + rnd() * 3, 1 + rnd() * 3);
+        }
+
+        // chipped corners
+        for (let i = 0; i < 7; i++) {
+
+            const cx = Math.floor(rnd() * N) * t + (rnd() < 0.5 ? 3 : t - 3), cy = Math.floor(rnd() * N) * t + (rnd() < 0.5 ? 3 : t - 3);
+
+            const p = blobPts(cx, cy, 3 + rnd() * 5);
+
+            fillPts(g, p, "rgba(40,36,30,0.55)");
+            fillPts(n, p, "rgb(70,70,70)");
+        }
+
+        // a few hairline cracks
+        for (let i = 0; i < 4; i++) crackSet(g, n, rnd() * w, rnd() * h, 7 + Math.floor(rnd() * 9), 0.7);
+
+    }, 2.6, true);
+
+    return encodeTileData(set, q, N);
+});
+
+function floorTex() { const s = floorSet(); return s && s.map; }
+
+function floorNormal() { const s = floorSet(); return s && s.normal; }
+
+// ---------- doors: dark walnut planks, raised panels, scratches, an aged brass handle ----------
+const doorSet = () => once("doorSet", () => pairTex(256, 512, (g, n, w, h) => {
+
+    g.fillStyle = IN.walnut;
+    g.fillRect(0, 0, w, h);
+
+    // four planks, each a little different
+    for (let i = 0; i < 4; i++) {
+
+        g.fillStyle = rnd() < 0.5 ? "rgba(255,226,190,0.04)" : "rgba(0,0,0,0.10)";
+        g.fillRect(i * 64, 0, 64, h);
+
+        n.strokeStyle = "rgb(60,60,60)"; n.lineWidth = 3;
+        n.beginPath(); n.moveTo(i * 64, 0); n.lineTo(i * 64, h); n.stroke();
+    }
+
+    // wood grain
+    for (let i = 0; i < 90; i++) {
+
+        let x = rnd() * w;
+
+        const dark = rnd() < 0.62;
+
+        g.strokeStyle = dark ? "rgba(14,8,5,0.34)" : "rgba(120,92,68,0.12)";
+        g.lineWidth = 0.6 + rnd() * 1.2;
+        g.beginPath();
+        g.moveTo(x, 0);
+
+        for (let y = 24; y <= h; y += 24) { x += (rnd() - 0.5) * 4; g.lineTo(x, y); }
+
+        g.stroke();
+
+        n.strokeStyle = "rgba(100,100,100,0.5)"; n.lineWidth = 1;
+        n.beginPath(); n.moveTo(x, 0); n.lineTo(x + (rnd() - 0.5) * 6, h); n.stroke();
+    }
+
+    // two raised panels with a mould: dark groove, light on the top-left, shadow bottom-right
+    for (const [py, ph] of [[30, h * 0.4 - 30], [h * 0.45, h * 0.5]]) {
+
+        g.strokeStyle = "rgba(8,5,3,0.85)"; g.lineWidth = 6; g.strokeRect(30, py, w - 60, ph);
+
+        g.strokeStyle = "rgba(130,100,76,0.30)"; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(37, py + ph - 6); g.lineTo(37, py + 6); g.lineTo(w - 37, py + 6); g.stroke();
+
+        g.strokeStyle = "rgba(0,0,0,0.35)";
+        g.beginPath(); g.moveTo(w - 37, py + 6); g.lineTo(w - 37, py + ph - 6); g.lineTo(37, py + ph - 6); g.stroke();
+
+        n.strokeStyle = "rgb(20,20,20)"; n.lineWidth = 9; n.strokeRect(30, py, w - 60, ph);
+        n.fillStyle = "rgb(150,150,150)"; n.fillRect(36, py + 6, w - 72, ph - 12);
+    }
+
+    // scratches, scuffs and the dark age stains
+    for (let i = 0; i < 22; i++) {
+
+        const x = rnd() * w, y = rnd() * h, a = rnd() * 3.14, l = 6 + rnd() * 24;
+
+        g.strokeStyle = "rgba(196,164,130,0.26)"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+
+    for (let i = 0; i < 4; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 16 + rnd() * 18), "rgba(12,7,4,0.32)");
+
+    // dirt where feet and mops touch the door
+    const dg = g.createLinearGradient(0, h, 0, h - 90);
+    dg.addColorStop(0, "rgba(10,6,4,0.5)");
+    dg.addColorStop(1, "rgba(10,6,4,0)");
+    g.fillStyle = dg; g.fillRect(0, h - 90, w, 90);
+
+    for (let i = 0; i < 4; i++) {
+
+        const c = crackPts(rnd() * w, rnd() * h, 3 + rnd() * 4);
+
+        strokePts(g, c, "rgba(190,160,126,0.3)", 1.3);
+        strokePts(n, c, "rgb(35,35,35)", 2);
+    }
+
+    // aged brass handle plate and keyhole
+    g.fillStyle = "#7a6440"; g.fillRect(w - 58, h * 0.5 - 8, 16, 38);
+    g.fillStyle = "rgba(255,230,170,0.25)"; g.fillRect(w - 58, h * 0.5 - 8, 4, 38);
+    g.fillStyle = "#14100c"; g.fillRect(w - 52, h * 0.5 + 18, 4, 8);
+    n.fillStyle = "rgb(190,190,190)"; n.fillRect(w - 58, h * 0.5 - 8, 16, 38);
+
+}, 2.6, false));
+
+function doorTex() { const s = doorSet(); return s && s.map; }
+
+function doorNormal() { const s = doorSet(); return s && s.normal; }
+
+// the OLD door picture (v32): the one crypt door outside keeps it, so the exterior is not touched
+function legacyDoorTex() {
+
+    return once("legacyDoorTex", () =>
         canvasTexture(256, 512, (g, w, h) => {
 
             g.fillStyle = "#3e2a1f";
@@ -414,34 +736,18 @@ function doorTex() {
 
             for (let i = 0; i < 90; i++) {
 
-                g.strokeStyle =
-                    "rgba(" + (20 + rnd() * 30) + ",12,6,0.35)";
-
-                g.beginPath();
-                g.moveTo(rnd() * w, 0);
-                g.lineTo(rnd() * w, h);
-                g.stroke();
+                g.strokeStyle = "rgba(" + (20 + rnd() * 30) + ",12,6,0.35)";
+                g.beginPath(); g.moveTo(rnd() * w, 0); g.lineTo(rnd() * w, h); g.stroke();
             }
 
             g.strokeStyle = "rgba(10,6,3,0.9)";
             g.lineWidth = 6;
-
             g.strokeRect(30, 30, w - 60, h * 0.4 - 30);
             g.strokeRect(30, h * 0.45, w - 60, h * 0.5);
 
-            for (let i = 0; i < 6; i++) {
+            for (let i = 0; i < 6; i++) crack(g, rnd() * w, rnd() * h, 4 + rnd() * 6, "rgba(200,170,130,0.35)", 1.5);
 
-                crack(
-                    g, rnd() * w, rnd() * h, 4 + rnd() * 6,
-                    "rgba(200,170,130,0.35)", 1.5
-                );
-            }
-
-            g.fillStyle = "rgba(90,0,0,0.5)";
-
-            for (let i = 0; i < 3; i++) {
-                blob(g, rnd() * w, rnd() * h, 16, "rgba(80,0,0,0.45)");
-            }
+            for (let i = 0; i < 3; i++) blob(g, rnd() * w, rnd() * h, 16, "rgba(80,0,0,0.45)");
 
             g.fillStyle = "#b8a064";
             g.fillRect(w - 56, h * 0.5, 14, 14);
@@ -450,123 +756,562 @@ function doorTex() {
     );
 }
 
+// ---------- mattress: dusty beige ticking, brown stains, seams and button tufts ----------
 function mattressTex() {
 
     return once("mattressTex", () =>
         canvasTexture(128, 256, (g, w, h) => {
 
-            g.fillStyle = "#847d68";
+            g.fillStyle = IN.beige;
             g.fillRect(0, 0, w, h);
 
-            for (let i = 0; i < 6; i++) {
-                blob(g, rnd() * w, rnd() * h, 10 + rnd() * 25,
-                    "rgba(90,70,30,0.45)");
+            for (let x = 0; x < w; x += 16) { g.fillStyle = "rgba(120,106,84,0.16)"; g.fillRect(x, 0, 7, h); }
+
+            for (let i = 0; i < 1600; i++) {
+
+                g.fillStyle = hx(IN.beige, 0.14, 0.75 + rnd() * 0.5);
+                g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1);
             }
 
-            blob(g, w * 0.5, h * 0.5, 22, "rgba(90,5,5,0.55)");
+            for (let i = 0; i < 6; i++) blob(g, rnd() * w, rnd() * h, 10 + rnd() * 25, "rgba(104,80,48,0.34)");
 
-            g.strokeStyle = "rgba(30,25,20,0.5)";
+            blob(g, w * 0.5, h * 0.5, 22, "rgba(86,62,38,0.38)");
 
-            for (let y = 0; y < h; y += 32) {
-                g.beginPath();
-                g.moveTo(0, y);
-                g.lineTo(w, y);
-                g.stroke();
+            g.strokeStyle = "rgba(60,50,40,0.45)";
+
+            for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+
+            for (let y = 16; y < h; y += 32) {
+                for (let x = 32; x < w; x += 48) { g.fillStyle = "rgba(50,42,34,0.55)"; g.fillRect(x, y, 3, 3); }
             }
 
         }, false)
     );
 }
 
+// ---------- almirah (the cupboard): dark teak wood with two panelled doors ----------
 function almirahTex() {
 
     return once("almirahTex", () =>
         canvasTexture(256, 512, (g, w, h) => {
 
-            g.fillStyle = "#4b5a54";
+            g.fillStyle = IN.teak;
             g.fillRect(0, 0, w, h);
 
-            for (let i = 0; i < 14; i++) {
-                blob(g, rnd() * w, rnd() * h, 8 + rnd() * 25,
-                    "rgba(120,60,20,0.35)");
-            }
+            for (let i = 0; i < 80; i++) {
 
-            g.strokeStyle = "rgba(10,14,12,0.95)";
-            g.lineWidth = 4;
+                let x = rnd() * w;
 
-            g.strokeRect(6, 6, w - 12, h - 12);
+                g.strokeStyle = rnd() < 0.6 ? "rgba(16,9,6,0.3)" : "rgba(130,96,70,0.12)";
+                g.lineWidth = 0.6 + rnd() * 1.3;
+                g.beginPath(); g.moveTo(x, 0);
 
-            g.beginPath();
-            g.moveTo(w / 2, 6);
-            g.lineTo(w / 2, h - 6);
-            g.stroke();
+                for (let y = 24; y <= h; y += 24) { x += (rnd() - 0.5) * 5; g.lineTo(x, y); }
 
-            g.lineWidth = 2;
-
-            for (let i = 0; i < 9; i++) {
-
-                g.beginPath();
-                g.moveTo(40, 40 + i * 10);
-                g.lineTo(w / 2 - 20, 40 + i * 10);
                 g.stroke();
             }
 
-            g.fillStyle = "#222";
+            // faded, dusty finish: lighter on top, darker at the foot
+            const fg = g.createLinearGradient(0, 0, 0, h);
+            fg.addColorStop(0, "rgba(170,140,110,0.10)");
+            fg.addColorStop(1, "rgba(8,5,3,0.32)");
+            g.fillStyle = fg; g.fillRect(0, 0, w, h);
+
+            for (let i = 0; i < 7; i++) blob(g, rnd() * w, rnd() * h, 8 + rnd() * 22, "rgba(14,8,5,0.3)");
+
+            g.strokeStyle = "rgba(8,5,3,0.95)";
+            g.lineWidth = 4;
+            g.strokeRect(6, 6, w - 12, h - 12);
+
+            g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w / 2, h - 6); g.stroke();
+
+            // raised door panels
+            g.lineWidth = 2;
+            g.strokeRect(20, 24, w / 2 - 34, h * 0.42);
+            g.strokeRect(w / 2 + 14, 24, w / 2 - 34, h * 0.42);
+            g.strokeRect(20, h * 0.5, w / 2 - 34, h * 0.42);
+            g.strokeRect(w / 2 + 14, h * 0.5, w / 2 - 34, h * 0.42);
+
+            // scratches
+            for (let i = 0; i < 20; i++) {
+
+                const x = rnd() * w, y = rnd() * h, a = rnd() * 3.14, l = 6 + rnd() * 22;
+
+                g.strokeStyle = "rgba(190,150,115,0.22)"; g.lineWidth = 1;
+                g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+            }
+
+            // aged iron handles
+            g.fillStyle = IN.iron;
             g.fillRect(w / 2 - 14, h * 0.5, 8, 28);
             g.fillRect(w / 2 + 6, h * 0.5, 8, 28);
-
-            bloodDrips(g, w * 0.7, 60, 3, 40, 80, "rgba(95,6,6,0.8)");
 
         }, false)
     );
 }
 
-function tileTex() {
+// ---------- washroom tiles (v34): old glazed ceramic - grey-green #68756B, grout #454F49, variation #56645C, glints #8A9383 ----------
+// 8 x 8 small tiles per picture; damp marks, rust, moss and dirt gather at the corners (the picture covers
+// the washroom floor once, so its corners are the washroom corners); only a few wet pools are glossy.
+const tileSet = () => once("tileSet", () => pairTex(256, 256, (g, n, w, h, r) => {
 
-    return once("tileTex", () =>
-        canvasTexture(256, 256, (g, w, h) => {
+    const N = 8, t = w / N;
 
-            const t = 64;
+    const base = [104, 117, 107], vary = [86, 100, 92], glint = [138, 147, 131];
 
-            for (let y = 0; y < 4; y++) {
-                for (let x = 0; x < 4; x++) {
+    const mixc = (a, b, k) => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * k));
 
-                    const v = 150 + rnd() * 30;
+    const css = (c, al) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (al === undefined ? 1 : al) + ")";
 
-                    g.fillStyle =
-                        "rgb(" + (v - 40) + "," + v + "," + (v - 20) + ")";
+    g.fillStyle = css([69, 79, 73]);
+    g.fillRect(0, 0, w, h);
 
-                    g.fillRect(x * t, y * t, t, t);
+    for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+
+            const k = rnd() * rnd() * 1.3;
+
+            const c = mixc(base, vary, Math.min(1, k));
+
+            g.fillStyle = css(c);
+            g.fillRect(x * t, y * t, t, t);
+
+            // glaze glint: the aged ceramic shows a faint highlight on one side of each tile
+            const gg = g.createLinearGradient(x * t, y * t, x * t + t, y * t + t);
+
+            gg.addColorStop(0, css(glint, 0.20 + rnd() * 0.10));
+            gg.addColorStop(0.55, css(glint, 0.02));
+            gg.addColorStop(1, "rgba(0,0,0,0.10)");
+
+            g.fillStyle = gg;
+            g.fillRect(x * t, y * t, t, t);
+
+            // tiny tilt of every tile in the height picture
+            const hb = 140 + (rnd() - 0.5) * 8;
+
+            n.fillStyle = "rgb(" + Math.round(hb) + "," + Math.round(hb) + "," + Math.round(hb) + ")";
+            n.fillRect(x * t, y * t, t, t);
+
+            // glaze crazing (hairlines)
+            if (rnd() < 0.55) strokePts(g, crackPts(x * t + rnd() * t, y * t + rnd() * t, 2 + Math.floor(rnd() * 3)), "rgba(36,44,40,0.28)", 0.6);
+
+            r.fillStyle = "rgb(0," + Math.round(150 + rnd() * 16) + ",0)";
+            r.fillRect(x * t, y * t, t, t);
+        }
+    }
+
+    // a tile or two has fallen: the old cream plaster shows
+    for (let i = 0; i < 2; i++) {
+
+        const x = Math.floor(rnd() * N) * t, y = Math.floor(rnd() * N) * t;
+
+        g.fillStyle = "rgb(150,138,114)"; g.fillRect(x + 1.5, y + 1.5, t - 3, t - 3);
+        g.fillStyle = "rgba(0,0,0,0.26)"; g.fillRect(x + 1.5, y + 1.5, t - 3, 3);
+
+        n.fillStyle = "rgb(74,74,74)"; n.fillRect(x + 1.5, y + 1.5, t - 3, t - 3);
+        r.fillStyle = "rgb(0,245,0)"; r.fillRect(x + 1.5, y + 1.5, t - 3, t - 3);
+    }
+
+    // grout (recessed, dirty, never glossy)
+    for (let i = 0; i <= N; i++) {
+
+        g.strokeStyle = "rgb(69,79,73)"; g.lineWidth = 2.6;
+        g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, h); g.stroke();
+        g.beginPath(); g.moveTo(0, i * t); g.lineTo(w, i * t); g.stroke();
+
+        n.strokeStyle = "rgb(112,112,112)"; n.lineWidth = 4.6;
+        n.beginPath(); n.moveTo(i * t, 0); n.lineTo(i * t, h); n.stroke();
+        n.beginPath(); n.moveTo(0, i * t); n.lineTo(w, i * t); n.stroke();
+
+        n.strokeStyle = "rgb(60,60,60)"; n.lineWidth = 2.6;
+        n.beginPath(); n.moveTo(i * t, 0); n.lineTo(i * t, h); n.stroke();
+        n.beginPath(); n.moveTo(0, i * t); n.lineTo(w, i * t); n.stroke();
+
+        r.strokeStyle = "rgb(0,250,0)"; r.lineWidth = 3;
+        r.beginPath(); r.moveTo(i * t, 0); r.lineTo(i * t, h); r.stroke();
+        r.beginPath(); r.moveTo(0, i * t); r.lineTo(w, i * t); r.stroke();
+    }
+
+    // damp water marks: tide rings and darker wet-looking patches
+    for (let i = 0; i < 7; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 8 + rnd() * 20), "rgba(30,40,32,0.24)");
+
+    for (let i = 0; i < 4; i++) {
+
+        g.strokeStyle = "rgba(190,196,180,0.16)"; g.lineWidth = 1.2;
+        g.beginPath(); g.arc(rnd() * w, rnd() * h, 6 + rnd() * 16, 0, 6.283); g.stroke();
+    }
+
+    // rust: long streaks from the fittings and a rust ring where a bucket stood
+    for (let i = 0; i < 4; i++) {
+
+        const x = rnd() * w, y0 = h * (0.05 + rnd() * 0.4), len = 28 + rnd() * 70;
+
+        const gr = g.createLinearGradient(0, y0, 0, y0 + len);
+
+        gr.addColorStop(0, "rgba(112,70,40,0.42)"); gr.addColorStop(1, "rgba(112,70,40,0)");
+
+        g.fillStyle = gr; g.fillRect(x, y0, 1.5 + rnd() * 2.5, len);
+    }
+
+    g.strokeStyle = "rgba(104,64,36,0.30)"; g.lineWidth = 2;
+    g.beginPath(); g.arc(w * (0.2 + rnd() * 0.6), h * (0.55 + rnd() * 0.35), 9 + rnd() * 6, 0, 6.283); g.stroke();
+
+    // corners: dirt, then a little moss
+    const corners = [[0, 0], [w, 0], [0, h], [w, h]];
+
+    for (const c of corners) {
+
+        const dg = g.createRadialGradient(c[0], c[1], 0, c[0], c[1], 44);
+
+        dg.addColorStop(0, "rgba(20,18,12,0.42)"); dg.addColorStop(1, "rgba(20,18,12,0)");
+
+        g.fillStyle = dg; g.fillRect(c[0] - 44, c[1] - 44, 88, 88);
+
+        for (let k = 0; k < 7; k++) {
+
+            const mx = c[0] + (c[0] === 0 ? 1 : -1) * rnd() * 22, my = c[1] + (c[1] === 0 ? 1 : -1) * rnd() * 22;
+
+            fillPts(g, blobPts(mx, my, 3 + rnd() * 7), "rgba(64,84,44," + (0.18 + rnd() * 0.26) + ")");
+        }
+    }
+
+    // wet areas that catch the light: a few pools and the foot of the wall (NOT the whole floor)
+    for (let i = 0; i < 3; i++) {
+
+        const p = blobPts(rnd() * w, h * (0.45 + rnd() * 0.5), 14 + rnd() * 20);
+
+        fillPts(r, p, "rgb(0,92,0)");
+        fillPts(g, p, "rgba(20,30,26,0.16)");
+    }
+
+    // hairline cracks
+    for (let i = 0; i < 3; i++) crackSet(g, n, rnd() * w, rnd() * h, 3 + Math.floor(rnd() * 5), 0.7);
+
+}, 2.4, true, true));
+
+function tileTex() { const s = tileSet(); return s && s.map; }
+
+function tileNormal() { const s = tileSet(); return s && s.normal; }
+
+function tileRough() { const s = tileSet(); return s && s.rough; }
+
+// ---------- terrace + rooftop (v34): old sandstone / cement slabs, dark brown joints, patched and cracked ----------
+// a DATA picture like the floor (R = which slab, G = detail).  4 x 4 slabs of 0.75 m, so the UV scale of the old
+// floor is kept; the joints are wide (old mortar), every slab is a little uneven, a few slabs are patched.
+const terraceSet = () => once("terraceSet", () => {
+
+    const N = 4, q = new Float32Array(N * N);
+
+    const set = pairTex(512, 512, (g, n, w, h) => {
+
+        const t = w / N;
+
+        g.fillStyle = grey(0.34);
+        g.fillRect(0, 0, w, h);
+
+        // which slabs are damaged: always two, sometimes three
+        const bad = new Set();
+
+        while (bad.size < 2 + Math.floor(rnd() * 2)) bad.add(Math.floor(rnd() * N * N));
+
+        for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+
+                const id = y * N + x, dmg = bad.has(id);
+
+                q[id] = dmg ? 0.03 + rnd() * 0.07 : 0.2 + Math.pow(rnd(), 0.9) * 0.8;
+
+                g.fillStyle = grey(dmg ? 0.80 : 0.86 + rnd() * 0.06);
+                g.fillRect(x * t, y * t, t, t);
+
+                // slow mottling of the stone
+                for (let k = 0; k < 7; k++) fillPts(g, blobPts(x * t + rnd() * t, y * t + rnd() * t, 14 + rnd() * 30), rnd() < 0.5 ? "rgba(255,255,255,0.06)" : "rgba(40,34,26,0.09)");
+
+                // trowel / wear streaks
+                for (let k = 0; k < 5; k++) {
+
+                    const sx = x * t + rnd() * t, sy = y * t + rnd() * t, l = 20 + rnd() * 50, a = 0.25 + (rnd() - 0.5) * 0.3;
+
+                    g.strokeStyle = rnd() < 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.06)";
+                    g.lineWidth = 2 + rnd() * 3;
+                    g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + Math.cos(a) * l, sy + Math.sin(a) * l); g.stroke();
+                }
+
+                // each slab is uneven: it leans and has soft lumps and hollows
+                const hb = 140 + (rnd() - 0.5) * 16;
+
+                const lg = n.createLinearGradient(x * t, y * t + rnd() * t, x * t + t, y * t + rnd() * t);
+
+                const l0 = Math.round(hb - 9), l1 = Math.round(hb + 9);
+
+                lg.addColorStop(0, "rgb(" + l0 + "," + l0 + "," + l0 + ")");
+                lg.addColorStop(1, "rgb(" + l1 + "," + l1 + "," + l1 + ")");
+
+                n.fillStyle = lg;
+                n.fillRect(x * t, y * t, t, t);
+
+                for (let k = 0; k < 5; k++) {
+
+                    const v = 128 + (rnd() - 0.5) * 50;
+
+                    fillPts(n, blobPts(x * t + rnd() * t, y * t + rnd() * t, 10 + rnd() * 24), "rgba(" + Math.round(v) + "," + Math.round(v) + "," + Math.round(v) + ",0.35)");
+                }
+
+                // worn rim: the edges of an old slab are rounded and chipped
+                n.strokeStyle = "rgba(96,96,96,0.5)";
+                n.lineWidth = 7;
+                n.strokeRect(x * t + 3, y * t + 3, t - 6, t - 6);
+
+                // damaged slabs: patched with rough cement, more pits and cracks
+                if (dmg) {
+
+                    for (let k = 0; k < 16; k++) {
+
+                        const p = blobPts(x * t + 8 + rnd() * (t - 16), y * t + 8 + rnd() * (t - 16), 2 + rnd() * 6);
+
+                        fillPts(g, p, "rgba(30,26,22,0.45)");
+                        fillPts(n, p, "rgb(64,64,64)");
+                    }
+
+                    for (let k = 0; k < 2; k++) crackSet(g, n, x * t + rnd() * t, y * t + rnd() * t, 6 + Math.floor(rnd() * 8), 0.8);
                 }
             }
+        }
 
-            g.strokeStyle = "rgba(30,34,30,0.9)";
-            g.lineWidth = 3;
+        // aggregate: grit of the stone / cement, in the colour and the height pictures (natural roughness)
+        for (let i = 0; i < 4200; i++) {
 
-            for (let i = 0; i <= 4; i++) {
+            const x = rnd() * w, y = rnd() * h, s2 = 1 + rnd() * 2.6, c = 120 + rnd() * 135;
 
-                g.beginPath();
-                g.moveTo(i * t, 0);
-                g.lineTo(i * t, h);
-                g.stroke();
+            g.fillStyle = "rgba(" + c + "," + c + "," + c + "," + (0.06 + rnd() * 0.10) + ")";
+            g.fillRect(x, y, s2, s2);
 
-                g.beginPath();
-                g.moveTo(0, i * t);
-                g.lineTo(w, i * t);
+            const v = 84 + rnd() * 90;
+
+            n.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.5)";
+            n.fillRect(x, y, s2, s2);
+        }
+
+        // old mortar joints: wide, dark brown, dished (the normal map shows them clearly)
+        for (let i = 0; i <= N; i++) {
+
+            g.strokeStyle = grey(0.34);
+            g.lineWidth = 13;
+            g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, h); g.stroke();
+            g.beginPath(); g.moveTo(0, i * t); g.lineTo(w, i * t); g.stroke();
+
+            n.strokeStyle = "rgb(110,110,110)";
+            n.lineWidth = 19;
+            n.beginPath(); n.moveTo(i * t, 0); n.lineTo(i * t, h); n.stroke();
+            n.beginPath(); n.moveTo(0, i * t); n.lineTo(w, i * t); n.stroke();
+
+            n.strokeStyle = "rgb(52,52,52)";
+            n.lineWidth = 11;
+            n.beginPath(); n.moveTo(i * t, 0); n.lineTo(i * t, h); n.stroke();
+            n.beginPath(); n.moveTo(0, i * t); n.lineTo(w, i * t); n.stroke();
+        }
+
+        // mortar is crumbly and uneven
+        for (let i = 0; i < 520; i++) {
+
+            const along = rnd() * w, line = Math.floor(rnd() * N) * t, horiz = rnd() < 0.5, off = (rnd() - 0.5) * 12;
+
+            const v = rnd() < 0.5 ? 70 : 150;
+
+            g.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.35)";
+            g.fillRect(horiz ? along : line + off, horiz ? line + off : along, 1 + rnd() * 4, 1 + rnd() * 4);
+        }
+
+        // rain streaks and long cracks that run across slabs and joints
+        for (let i = 0; i < 6; i++) {
+
+            const x = rnd() * w, y = rnd() * h, len = 40 + rnd() * 90;
+
+            const gr = g.createLinearGradient(x, y, x + 8, y + len);
+
+            gr.addColorStop(0, "rgba(40,34,28,0.16)"); gr.addColorStop(1, "rgba(40,34,28,0)");
+
+            g.fillStyle = gr; g.fillRect(x, y, 3 + rnd() * 7, len);
+        }
+
+        for (let i = 0; i < 5; i++) crackSet(g, n, rnd() * w, rnd() * h, 12 + Math.floor(rnd() * 14), 0.75);
+
+        // chipped corners and spalls
+        for (let i = 0; i < 10; i++) {
+
+            const p = blobPts(Math.floor(rnd() * N) * t + (rnd() < 0.5 ? 6 : t - 6), Math.floor(rnd() * N) * t + (rnd() < 0.5 ? 6 : t - 6), 4 + rnd() * 8);
+
+            fillPts(g, p, "rgba(30,26,22,0.5)");
+            fillPts(n, p, "rgb(60,60,60)");
+        }
+
+    }, 2.9, true);
+
+    return encodeTileData(set, q, N);
+});
+
+function terraceTex() { const s = terraceSet(); return s && s.map; }
+
+function terraceNormal() { const s = terraceSet(); return s && s.normal; }
+
+// ---------- the water tank: weathered charcoal #454844, ribbed, rust runs, dust on top ----------
+const tankSet = () => once("tankSet", () => pairTex(256, 256, (g, n, w, h) => {
+
+    g.fillStyle = "rgb(69,72,68)";
+    g.fillRect(0, 0, w, h);
+
+    // horizontal ribs of a plastic / steel tank
+    const R = 8, rh = h / R;
+
+    for (let i = 0; i < R; i++) {
+
+        const y = i * rh;
+
+        const gr = g.createLinearGradient(0, y, 0, y + rh);
+
+        gr.addColorStop(0, "rgba(255,255,255,0.10)"); gr.addColorStop(0.45, "rgba(255,255,255,0)"); gr.addColorStop(1, "rgba(0,0,0,0.30)");
+
+        g.fillStyle = gr; g.fillRect(0, y, w, rh);
+
+        const hg = n.createLinearGradient(0, y, 0, y + rh);
+
+        hg.addColorStop(0, "rgb(170,170,170)"); hg.addColorStop(0.5, "rgb(150,150,150)"); hg.addColorStop(1, "rgb(70,70,70)");
+
+        n.fillStyle = hg; n.fillRect(0, y, w, rh);
+    }
+
+    // mottling, grime and rust runs from the seams
+    for (let i = 0; i < 26; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 10 + rnd() * 30), rnd() < 0.5 ? "rgba(120,124,118,0.08)" : "rgba(10,12,10,0.14)");
+
+    for (let i = 0; i < 12; i++) {
+
+        const x = rnd() * w, y0 = rnd() * h * 0.7, len = 40 + rnd() * 120;
+
+        const gr = g.createLinearGradient(0, y0, 0, y0 + len);
+
+        gr.addColorStop(0, "rgba(120,74,44,0.42)"); gr.addColorStop(1, "rgba(120,74,44,0)");
+
+        g.fillStyle = gr; g.fillRect(x, y0, 1.5 + rnd() * 4, len);
+    }
+
+    for (let i = 0; i < 900; i++) {
+
+        const x = rnd() * w, y = rnd() * h, c = 90 + rnd() * 110;
+
+        g.fillStyle = "rgba(" + c + "," + c + "," + c + ",0.06)";
+        g.fillRect(x, y, 1 + rnd() * 2, 1 + rnd() * 2);
+
+        const v = 100 + rnd() * 60;
+
+        n.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.4)";
+        n.fillRect(x, y, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+
+    // pitted rust spots
+    for (let i = 0; i < 14; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 2 + rnd() * 5), "rgba(104,64,36,0.5)");
+
+}, 2.2, true));
+
+// ---------- rusted iron #594338: railings, posts, gates, antenna ----------
+const rustTex = () => once("rustTex", () => canvasTexture(128, 128, (g, w, h) => {
+
+    g.fillStyle = "#594338";
+    g.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < 40; i++) fillPts(g, blobPts(rnd() * w, rnd() * h, 5 + rnd() * 14), rnd() < 0.5 ? "rgba(122,78,48,0.22)" : "rgba(30,20,16,0.26)");
+
+    for (let i = 0; i < 700; i++) {
+
+        const c = 40 + rnd() * 110;
+
+        g.fillStyle = "rgba(" + c + "," + Math.round(c * 0.66) + "," + Math.round(c * 0.5) + ",0.14)";
+        g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+
+}, true));
+
+// ---------- aged teak grain (low contrast, it is stretched over boards of every size) ----------
+function teakTex() {
+
+    return once("teakTex", () =>
+        canvasTexture(128, 256, (g, w, h) => {
+
+            g.fillStyle = IN.teak;
+            g.fillRect(0, 0, w, h);
+
+            for (let i = 0; i < 56; i++) {
+
+                let x = rnd() * w;
+
+                g.strokeStyle = rnd() < 0.6 ? "rgba(16,9,6,0.26)" : "rgba(150,112,84,0.11)";
+                g.lineWidth = 0.6 + rnd() * 1.4;
+                g.beginPath(); g.moveTo(x, 0);
+
+                for (let y = 24; y <= h; y += 24) { x += (rnd() - 0.5) * 5; g.lineTo(x, y); }
+
                 g.stroke();
             }
 
-            for (let i = 0; i < 6; i++) {
-                blob(g, rnd() * w, rnd() * h, 12 + rnd() * 25,
-                    "rgba(25,30,15,0.5)");
-            }
+            // faded patches, scratches, rings of old cups
+            for (let i = 0; i < 9; i++) blob(g, rnd() * w, rnd() * h, 8 + rnd() * 22, rnd() < 0.5 ? "rgba(150,118,92,0.09)" : "rgba(12,7,4,0.18)");
 
-            bloodDrips(g, 60 + rnd() * 120, 0, 3, 80, 120,
-                "rgba(100,5,5,0.75)");
+            for (let i = 0; i < 12; i++) {
+
+                const x = rnd() * w, y = rnd() * h, a = rnd() * 3.14, l = 5 + rnd() * 18;
+
+                g.strokeStyle = "rgba(196,160,124,0.2)"; g.lineWidth = 1;
+                g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+            }
 
         }, true)
     );
 }
+
+// ---------- curtains: faded wine, soft vertical folds, sun-bleached top, dusty hem ----------
+function curtainTex() {
+
+    return once("curtainTex", () =>
+        canvasTexture(128, 256, (g, w, h) => {
+
+            g.fillStyle = IN.wine;
+            g.fillRect(0, 0, w, h);
+
+            let x = 0;
+
+            while (x < w) {
+
+                const bw = 10 + rnd() * 14;
+
+                const gr = g.createLinearGradient(x, 0, x + bw, 0);
+
+                gr.addColorStop(0, "rgba(0,0,0,0.22)");
+                gr.addColorStop(0.5, "rgba(255,200,200,0.10)");
+                gr.addColorStop(1, "rgba(0,0,0,0.22)");
+
+                g.fillStyle = gr; g.fillRect(x, 0, bw, h);
+
+                x += bw;
+            }
+
+            for (let i = 0; i < 1400; i++) {
+
+                g.fillStyle = rnd() < 0.5 ? "rgba(255,230,230,0.06)" : "rgba(20,8,10,0.08)";
+                g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 3);
+            }
+
+            const sg = g.createLinearGradient(0, 0, 0, h);
+            sg.addColorStop(0, "rgba(190,160,140,0.24)");
+            sg.addColorStop(0.4, "rgba(190,160,140,0)");
+            sg.addColorStop(0.85, "rgba(20,12,10,0)");
+            sg.addColorStop(1, "rgba(30,22,16,0.4)");
+            g.fillStyle = sg; g.fillRect(0, 0, w, h);
+
+            for (let i = 0; i < 5; i++) blob(g, rnd() * w, h - rnd() * 60, 8 + rnd() * 16, "rgba(70,60,40,0.28)");
+
+        }, false)
+    );
+}
+
 
 function bloodTex() {
 
@@ -921,46 +1666,333 @@ function stdMat(tex, fallback, extra) {
     );
 }
 
+// ======================================================
+// (v33) ONE SHARED WALL / FLOOR / DOOR MATERIAL, FOUR LOOKS
+//   The materials stay shared (as they always were).  The shader reads the HEIGHT of every surface and gives
+//   each floor its own identity - no geometry, no new meshes:
+//     ground      warm aged ivory, burgundy border, clean slate, best visibility
+//     first       faded sandstone, olive accent sections, more damp and peeling
+//     second      faded cream, dark burgundy, charcoal, the most neglected
+//     underground charcoal stone, damp (the cellar has its own materials, see cellar.js)
+//   Floors are 4 m apart: slab tops at y = 0, 4, 8.
+// ======================================================
+const v3 = (hex) => {
+
+    const c = new THREE.Color(hex);
+
+    return "vec3(" + [c.r, c.g, c.b].map((x) => x.toFixed(4)).join(",") + ")";
+};
+
+const GLSL_COMMON =
+    "float hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n" +
+    "float vnoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);\n" +
+    "  return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y); }\n";
+
+function injectLook(mat, name, code, rough) {
+
+    const useN = code.indexOf("vWN") >= 0;
+
+    mat.onBeforeCompile = (shader) => {
+
+        shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vWP;" + (useN ? "\nvarying vec3 vWN;" : ""))
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;" + (useN ? "\nvWN = normalize(mat3(modelMatrix) * objectNormal);" : ""));
+
+        shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vWP;" + (useN ? "\nvarying vec3 vWN;" : "") + "\n" + GLSL_COMMON)
+            .replace("#include <map_fragment>", "#include <map_fragment>\n" + code);
+
+        // (v34) roughness is decided by the same picture: tile bodies a little smoother, grout rough, damp patches wet
+        if (rough) {
+
+            shader.fragmentShader = shader.fragmentShader
+                .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n" + rough);
+        }
+    };
+
+    mat.customProgramCacheKey = () => "look34-" + name;
+
+    return mat;
+}
+
+function wallCode() {
+
+    return `{
+  float fy = vWP.y;
+  float below = step(fy, -0.25);
+  float fl = clamp(floor(fy / 4.0), 0.0, 2.0);
+  float hh = mod(fy, 4.0);
+  float f1 = step(0.5, fl) * (1.0 - step(1.5, fl));
+  float f2 = step(1.5, fl);
+  vec3 det = clamp(mix(vec3(1.0), diffuseColor.rgb / 0.855, 1.0 + 0.3 * f1 + 0.55 * f2 + 0.2 * below), 0.72, 1.2);
+  vec2 cell = vec2(floor(vWP.x / 7.0), floor(vWP.z / 7.5));
+  float cv = 0.94 + 0.12 * hsh(cell + fl * 5.3);
+  vec3 upper = mix(mix(${v3(IN.ivory)}, ${v3(IN.sand)}, f1), ${v3("#B9AA92")}, f2) * cv;
+  float acc = step(0.6, hsh(cell + 3.7)) * f1;
+  upper = mix(upper, ${v3(IN.olive)}, acc);
+  float ter = step(11.995, fy);
+  upper = mix(upper, ${v3("#AFA18A")} * cv, ter);
+  float dh = 1.22 + 0.16 * f2;
+  float dado = 1.0 - smoothstep(dh - 0.02, dh + 0.02, hh);
+  float frieze = smoothstep(3.8, 3.84, hh);
+  vec3 bur = mix(${v3(IN.burgundy)}, ${v3("#4A2A31")}, f2);
+  bur = mix(bur, ${v3("#633B43")}, ter);
+  vec3 paint = mix(upper, bur, max(dado, frieze));
+  float ln = smoothstep(dh + 0.02, dh + 0.035, hh) * (1.0 - smoothstep(dh + 0.05, dh + 0.07, hh));
+  paint *= 1.0 - 0.4 * ln;
+  paint = mix(paint, ${v3("#2A302F")}, below);
+  vec3 col = paint * det;
+  float skirt = 1.0 - smoothstep(0.0, 0.3, hh);
+  float ceilD = smoothstep(3.2, 3.95, hh);
+  col *= 1.0 - 0.3 * skirt - 0.16 * ceilD;
+  float nz = vnoise(vWP.xz * 0.55 + vec2(vWP.y * 0.8, 0.0)) * 0.65 + vnoise(vWP.xz * 1.9 + vec2(vWP.y * 1.3, 3.0)) * 0.35;
+  float dmp = smoothstep(0.56, 0.82, nz) * (0.12 + 0.28 * f1 + 0.45 * f2 + 0.5 * below);
+  col = mix(col, col * vec3(0.74, 0.76, 0.62), dmp);
+  float pn = vnoise(vWP.xz * 3.1 + vec2(vWP.y * 2.3, 9.0));
+  float pe = smoothstep(0.76, 0.79, pn) * (0.4 * f1 + 0.8 * f2) * (1.0 - below) * (1.0 - dado);
+  col = mix(col, ${v3(IN.sand)} * det * 0.95, pe * 0.6);
+  col *= 1.0 - 0.14 * pe * (1.0 - smoothstep(0.79, 0.82, pn));
+  diffuseColor.rgb = col;
+}`;
+}
+
+function floorCode() {
+
+    return `float wetK = 0.0, rghK = 1.0;
+{
+  float fy = vWP.y + 0.02;
+  float fl = clamp(floor(fy / 4.0), 0.0, 2.0);
+  float f1 = step(0.5, fl) * (1.0 - step(1.5, fl));
+  float f2 = step(1.5, fl);
+  float q = diffuseColor.r;
+  float det = diffuseColor.g;
+  float gm = smoothstep(0.50, 0.62, det);
+  float dm = clamp(det / 0.88, 0.62, 1.2);
+  float ax = abs(vWP.x), az = abs(vWP.z);
+  float inHall = step(az, 3.75) * step(ax, 11.5);
+  float field = inHall * (1.0 - smoothstep(2.50, 2.56, az));
+  float bord = inHall * smoothstep(2.50, 2.56, az) * (1.0 - smoothstep(2.98, 3.04, az));
+  float entr = step(11.5, vWP.x) * step(az, 3.75) * (1.0 - step(0.5, fl));
+  bord = max(bord, entr * smoothstep(3.05, 3.10, az));
+  float spec = max(field, entr);
+  float sandK = smoothstep(0.55, 1.0, q);
+  float wornK = 1.0 - smoothstep(0.06, 0.20, q);
+  vec3 tMain = mix(${v3("#777467")}, ${v3("#928A78")}, sandK * 0.9);
+  tMain = mix(tMain, ${v3("#625F55")}, wornK);
+  vec3 tHall = mix(${v3("#81705D")}, ${v3("#9B896F")}, smoothstep(0.45, 0.95, q) * 0.85);
+  tHall = mix(tHall, ${v3("#695647")}, 1.0 - smoothstep(0.18, 0.55, q));
+  vec3 tile = mix(tMain, tHall, spec);
+  tile = mix(tile, ${v3("#514239")} * (0.92 + 0.16 * q), bord);
+  vec3 groutC = mix(${v3("#514F49")}, ${v3("#3E342D")}, max(spec, bord));
+  vec3 col = mix(groutC, tile * dm, gm);
+  float g0 = dot(col, vec3(0.3333));
+  col = mix(col, vec3(g0), 0.06 * f1 + 0.14 * f2);
+  col *= 1.0 - 0.04 * f1 - 0.09 * f2;
+  float nz = vnoise(vWP.xz * 0.55) * 0.65 + vnoise(vWP.xz * 2.3 + 3.0) * 0.35;
+  float dust = smoothstep(0.52, 0.85, nz) * (0.10 + 0.08 * f1 + 0.14 * f2);
+  col = mix(col, ${v3("#8E8574")} * dm, dust * 0.5);
+  float dmp = smoothstep(0.62, 0.85, vnoise(vWP.xz * 0.35 + 7.0)) * (0.10 + 0.25 * f1 + 0.40 * f2);
+  col = mix(col, col * vec3(0.66, 0.70, 0.64), dmp);
+  float ceilK = 1.0 - smoothstep(-0.7, -0.4, vWN.y);
+  vec3 slate = mix(mix(${v3(IN.slate)}, ${v3("#3C4240")}, f1), ${v3("#343A39")}, f2);
+  col = mix(col, slate * clamp(det / 0.855, 0.0, 1.3), ceilK);
+  wetK = dmp * gm * (1.0 - ceilK) * 0.9;
+  rghK = mix(1.0, 0.80 - 0.07 * q, gm);
+  diffuseColor.rgb = col;
+}`;
+}
+
+function floorRoughCode() {
+
+    return "roughnessFactor = mix(rghK, 0.5, wetK);";
+}
+
+// (v34) TERRACE + ROOFTOP: weathered sandstone #827968, dark brown joints #514338, dusty grey patches #68645A.
+// Dust gathers at the corners, damp patches and moss creep in from the parapet, the roof of the owner's room
+// is the same stone.  Inside the owner's room (a special room) the floor is vintage sandstone / aged brown.
+// It reads the HEIGHT: the terrace is y = 12, the roof of the room y = 15.4.
+function terraceCode() {
+
+    return `float wetK = 0.0, rghK = 1.0;
+{
+  float ceilK = 1.0 - smoothstep(-0.7, -0.4, vWN.y);
+  float roofTop = step(14.0, vWP.y);
+  float roomXZ = step(abs(vWP.x), 4.0) * step(-12.5, vWP.z) * step(vWP.z, -7.5);
+  float inRoom = (1.0 - roofTop) * roomXZ;
+  float q = diffuseColor.r;
+  float det = diffuseColor.g;
+  float gm = smoothstep(0.42, 0.56, det);
+  float dm = clamp(det / 0.88, 0.62, 1.2);
+  float wornK = 1.0 - smoothstep(0.06, 0.18, q);
+  vec3 tOpen = ${v3("#827968")} * (0.88 + 0.22 * q);
+  float pat = smoothstep(0.66, 0.74, vnoise(vWP.xz * 0.9 + 11.0));
+  tOpen = mix(tOpen, ${v3("#68645A")}, max(wornK * 0.95, pat * 0.6));
+  vec3 tRoom = mix(${v3("#81705D")}, ${v3("#9B896F")}, smoothstep(0.5, 0.95, q) * 0.8);
+  tRoom = mix(tRoom, ${v3("#695647")}, 1.0 - smoothstep(0.2, 0.55, q));
+  vec3 tile = mix(tOpen, tRoom, inRoom);
+  vec3 joint = mix(${v3("#514338")}, ${v3("#514239")}, inRoom);
+  vec3 col = mix(joint, tile * dm, gm);
+
+  vec2 e = mix(vec2(14.75 - abs(vWP.x), 14.75 - abs(vWP.z)), vec2(4.25 - abs(vWP.x), 2.75 - abs(vWP.z + 10.0)), roofTop);
+  e = max(e, vec2(0.0));
+  float rd = length(vec2(max(abs(vWP.x) - 4.0, 0.0), max(max(-12.5 - vWP.z, vWP.z + 7.5), 0.0)));
+  float edgeD = min(min(e.x, e.y), mix(rd, 9.0, max(roofTop, inRoom)));
+  float edge = 1.0 - smoothstep(0.0, 1.2, edgeD);
+  float corner = (1.0 - smoothstep(0.0, 2.6, e.x)) * (1.0 - smoothstep(0.0, 2.6, e.y));
+  float dn = 0.55 + 0.45 * vnoise(vWP.xz * 2.7);
+  float dust = clamp(edge * 0.5 + corner * 0.7, 0.0, 1.0) * dn * (1.0 - 0.6 * inRoom);
+  col = mix(col, ${v3("#8E8574")} * dm, dust * 0.55);
+
+  float nz = vnoise(vWP.xz * 0.42) * 0.65 + vnoise(vWP.xz * 1.6 + 5.0) * 0.35;
+  float damp = smoothstep(0.54, 0.76, nz) * (1.0 - 0.75 * inRoom);
+  float rim = smoothstep(0.50, 0.56, nz) * (1.0 - smoothstep(0.58, 0.66, nz)) * (1.0 - 0.75 * inRoom);
+  col = mix(col, col * vec3(0.60, 0.66, 0.66), damp * 0.85);
+  col *= 1.0 - 0.18 * rim;
+  float moss = smoothstep(0.55, 0.85, vnoise(vWP.xz * 4.3 + 2.0)) * edge * (1.0 - roofTop * 0.6) * (0.4 + 0.6 * damp);
+  col = mix(col, col * vec3(0.78, 0.90, 0.62), moss * 0.5);
+
+  float ao = 1.0 - 0.30 * (1.0 - smoothstep(0.0, 0.5, edgeD));
+  float tk = length(vWP.xz - vec2(-1.8, -10.6));
+  ao *= 1.0 - 0.28 * roofTop * (1.0 - smoothstep(0.75, 1.9, tk));
+  col *= ao;
+
+  col = mix(col, ${v3("#343A39")} * clamp(det / 0.855, 0.0, 1.3), ceilK);
+  wetK = damp * gm * (1.0 - ceilK) * 0.9;
+  rghK = mix(1.0, 0.82 - 0.08 * q, gm);
+  diffuseColor.rgb = col;
+}`;
+}
+
+function doorCode() {
+
+    return `{
+  float fl = clamp(floor(vWP.y / 4.0), 0.0, 2.0);
+  float f1 = step(0.5, fl) * (1.0 - step(1.5, fl));
+  float f2 = step(1.5, fl);
+  vec3 c = diffuseColor.rgb;
+  float g = dot(c, vec3(0.3, 0.59, 0.11));
+  c = mix(c, vec3(g), 0.10 * f1 + 0.20 * f2);
+  c *= 1.0 - 0.05 * f1 - 0.13 * f2;
+  float hh = mod(vWP.y, 4.0);
+  c *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.35, hh));
+  diffuseColor.rgb = c;
+}`;
+}
+
 export function getWallMaterial() {
-    return once("wallMat", () => stdMat(wallTex(), 0x5d5a52));
+
+    return once("wallMat", () => {
+
+        const t = wallTex();
+
+        const m = stdMat(t, 0xC2B49B, { normalMap: wallNormal() || null, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.96 });
+
+        return t ? injectLook(m, "wall", wallCode()) : m;
+    });
 }
 
 export function getFloorMaterial() {
-    return once("floorMat", () => stdMat(floorTex(), 0x3a3a38));
+
+    return once("floorMat", () => {
+
+        const t = floorTex();
+
+        const m = stdMat(t, 0x777467, { normalMap: floorNormal() || null, normalScale: new THREE.Vector2(1, 1), roughness: 0.9 });
+
+        return t ? injectLook(m, "floor", floorCode(), floorRoughCode()) : m;
+    });
+}
+
+// (v34) the terrace slab and the rooftop have their OWN material (the interior floor material is not used up there)
+export function getTerraceMaterial() {
+
+    return once("terraceMat", () => {
+
+        const t = terraceTex();
+
+        const m = stdMat(t, 0x827968, { normalMap: terraceNormal() || null, normalScale: new THREE.Vector2(1.25, 1.25), roughness: 0.9 });
+
+        return t ? injectLook(m, "terrace", terraceCode(), floorRoughCode()) : m;
+    });
+}
+
+// (v34) the water tank on the roof (weathered charcoal #454844) - NOT the bucket material
+export function getTankMaterial() {
+
+    return once("tankMat", () => {
+
+        const t = tankSet();
+
+        return stdMat(t && t.map, 0x454844, { normalMap: t ? t.normal : null, normalScale: new THREE.Vector2(1, 1), roughness: 0.8, metalness: 0.12 });
+    });
+}
+
+// (v34) rusted iron #594338 for the roof railings, posts, gates and antenna (dull: there is no sky to mirror)
+export function getRustIronMaterial() {
+
+    return once("rustIron", () => new THREE.MeshStandardMaterial({
+        map: rustTex() || null, color: rustTex() ? 0xffffff : 0x594338, roughness: 0.88, metalness: 0.22
+    }));
 }
 
 export function getDoorMaterial() {
-    return once("doorMat", () => stdMat(doorTex(), 0x3e2a1f));
+
+    return once("doorMat", () => {
+
+        const t = doorTex();
+
+        const m = stdMat(t, 0x39271F, { normalMap: doorNormal() || null, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82 });
+
+        return t ? injectLook(m, "door", doorCode()) : m;
+    });
 }
+
+// the v32 door (the crypt door outside keeps it, so no exterior material changes)
+export function getLegacyDoorMaterial() {
+
+    return once("legacyDoorMat", () => stdMat(legacyDoorTex(), 0x3e2a1f));
+}
+
+// aged teak grain for the furniture that is made outside haunted.js (the common hall)
+export function getGrainTexture() { return teakTex(); }
 
 function M() {
 
     return once("mats", () => ({
 
+        // aged iron (#51504B): bed rails, grills, fittings (dull, little metal: there is no sky to mirror)
         iron: new THREE.MeshStandardMaterial({
-            color: 0x232326, roughness: 0.6, metalness: 0.7
+            color: 0x51504b, roughness: 0.72, metalness: 0.45
         }),
 
-        mattress: stdMat(mattressTex(), 0x847d68),
+        // dusty beige mattresses (#9B907B)
+        mattress: stdMat(mattressTex(), 0x9b907b, { roughness: 1 }),
 
         pillow: new THREE.MeshStandardMaterial({
-            color: 0x8d887a, roughness: 1
+            color: 0x8f8670, roughness: 1
         }),
 
         blanket: new THREE.MeshStandardMaterial({
-            color: 0x4a2a2c, roughness: 1
+            color: 0x4d3a37, roughness: 1
+        }),
+
+        // aged teak (#493126): beds, tables, chairs, window frames - with a faint grain
+        teak: new THREE.MeshStandardMaterial({
+            map: teakTex() || null, color: teakTex() ? 0xcdc6be : 0x493126, roughness: 0.82
         }),
 
         wood: new THREE.MeshStandardMaterial({
-            color: 0x35261b, roughness: 0.9
+            map: teakTex() || null, color: teakTex() ? 0xcdc6be : 0x493126, roughness: 0.82
         }),
 
-        almirah: stdMat(almirahTex(), 0x4b5a54, {
-            roughness: 0.6, metalness: 0.4
+        // dark teak cupboard (the almirah): wood, not painted steel
+        almirah: stdMat(almirahTex(), 0x493126, {
+            roughness: 0.78, metalness: 0.0
         }),
 
+        // old ceramic: stained cream, not new white
         porcelain: new THREE.MeshStandardMaterial({
-            color: 0xc9c9bd, roughness: 0.35
+            color: 0xb9b4a0, roughness: 0.45
         }),
 
         dark: new THREE.MeshStandardMaterial({
@@ -968,25 +2000,29 @@ function M() {
         }),
 
         bucket: new THREE.MeshStandardMaterial({
-            color: 0x1f4f7a, roughness: 0.6
+            color: 0x3d4a56, roughness: 0.7
         }),
 
         redWater: new THREE.MeshStandardMaterial({
             color: 0x6a0707, roughness: 0.3
         }),
 
+        // rusty taps and fittings
         steel: new THREE.MeshStandardMaterial({
-            color: 0x777c80, roughness: 0.4, metalness: 0.8
+            color: 0x6a5646, roughness: 0.66, metalness: 0.5
         }),
 
-        tile: stdMat(tileTex(), 0x9aa398, { roughness: 0.4 }),
+        // weathered grey-green washroom tiles, dark grout, with a normal map
+        // (v34) old glazed ceramic: grey-green #68756B, grout #454F49; roughness comes from a picture (wet pools only)
+        tile: stdMat(tileTex(), 0x68756b, { roughness: 1, roughnessMap: tileRough() || null, color: tileTex() ? 0xd8dcd8 : 0x68756b, normalMap: tileNormal() || null, normalScale: new THREE.Vector2(1.15, 1.15) }),
 
         spider: new THREE.MeshStandardMaterial({
             color: 0x0a0a0a, roughness: 0.8
         }),
 
+        // faded wine curtains (#59343A)
         cloth: new THREE.MeshStandardMaterial({
-            color: 0x2c1a1d, roughness: 1, side: THREE.DoubleSide
+            map: curtainTex() || null, color: curtainTex() ? 0xffffff : 0x59343a, roughness: 1, side: THREE.DoubleSide
         }),
 
         paper: new THREE.MeshStandardMaterial({
@@ -1036,8 +2072,9 @@ function M() {
             color: 0xe8e0d0, roughness: 1, side: THREE.DoubleSide
         }),
 
+        // weathered plaster (faded sandstone #A18E75) where it shows through
         plaster: new THREE.MeshStandardMaterial({
-            color: 0x6a665c, roughness: 1
+            color: 0xa18e75, roughness: 1
         }),
 
         doll: new THREE.MeshStandardMaterial({
@@ -1279,7 +2316,7 @@ class RB {
         this.group.position.set(
             0,
             ctx.floorHeight,
-            rowN ? -4.25 : 4.25
+            rowN ? -(4.25 + DZ) : 4.25 + DZ      // (v55) both wings are DZ metres further from the middle
         );
 
         this.group.rotation.y = rowN ? Math.PI : 0;
@@ -1612,7 +2649,7 @@ function bunkBed(R, side, z, rng) {
     // 4 tall posts
     for (const dx of [-0.97, 0.97]) {
         for (const dz of [-0.46, 0.46]) {
-            R.box(m.iron, 0.06, 1.85, 0.06, cx + dx, 0, z + dz);
+            R.box(m.teak, 0.06, 1.85, 0.06, cx + dx, 0, z + dz);
         }
     }
 
@@ -1620,8 +2657,8 @@ function bunkBed(R, side, z, rng) {
 
         const y = 0.38 + level * 0.78;
 
-        R.box(m.iron, 1.96, 0.04, 0.04, cx, y, z - 0.46);
-        R.box(m.iron, 1.96, 0.04, 0.04, cx, y, z + 0.46);
+        R.box(m.teak, 1.96, 0.04, 0.04, cx, y, z - 0.46);
+        R.box(m.teak, 1.96, 0.04, 0.04, cx, y, z + 0.46);
 
         if (!(level === 1 && rng() < 0.15)) {
 
@@ -1647,11 +2684,11 @@ function bunkBed(R, side, z, rng) {
 
     // ladder at the foot
     for (const dz of [-0.2, 0.2]) {
-        R.box(m.iron, 0.04, 1.5, 0.04, foot, 0, z + dz);
+        R.box(m.teak, 0.04, 1.5, 0.04, foot, 0, z + dz);
     }
 
     for (let r = 0; r < 5; r++) {
-        R.box(m.iron, 0.04, 0.03, 0.4, foot, 0.25 + r * 0.28, z);
+        R.box(m.teak, 0.04, 0.03, 0.4, foot, 0.25 + r * 0.28, z);
     }
 
     R.collider(2.1, 1.9, 1.0, cx, 0, z);
@@ -1837,9 +2874,12 @@ function doll(R, x, y, z, yaw) {
     add(U.box, m.dark, 0.07, 0.012, 0.01, 0, 0.34, 0.088);
 }
 
+// (v33) light strength of a bulb by floor: the deeper / higher, the weaker
+const BULB_K = { 1: 1.12, 2: 0.92, 3: 0.78, U: 0.5 };   // (v53) the cellar bulbs are weaker
+
 // PHONE ONLY: coloured bulbs (the walls are grey, so the colour comes from the light):
-// warm amber / old yellow tones only (no purple, pink or blue casts)
-const BULB_PAL = [0xffc27a, 0xffb067, 0xffcf8a, 0xffd9a0];
+// (v35) dim, desaturated grey-blue tones only (no yellow / amber casts)
+const BULB_PAL = [0xb4bfcc, 0xaab6c4, 0xbcc6d2, 0xc2cbd6];
 
 // the things lying inside every trunk (materials made once)
 let _clutter = null;
@@ -1862,13 +2902,13 @@ function bulb(R, x, z, dead, zoneKey, o) {
 
     o = o || {};
 
-    const tint = null;     // every bulb has the same warm colour on phone and PC (no random tints)
+    const tint = null;     // every bulb has the same cold colour on phone and PC (no random tints)
 
     const y = o.y || 3.52;
 
     const top = o.top || 4.0;
 
-    const col = o.color || (tint ? new THREE.Color(tint).lerp(new THREE.Color(0xffffff), 0.45).getHex() : 0xffd9a0);
+    const col = o.color || (tint ? new THREE.Color(tint).lerp(new THREE.Color(0xffffff), 0.45).getHex() : 0xb9c4d0);
 
     const wire = R.cyl(
         M().dark, 0.012, top - y, x, y, z
@@ -1887,7 +2927,8 @@ function bulb(R, x, z, dead, zoneKey, o) {
         zone: zoneKey,
         lvl: 1,
         steady: !!o.steady,
-        lightColor: o.light || tint || 0xffc27a
+        lightColor: o.light || tint || 0x9fb0c4,
+        k: BULB_K[String(zoneKey).charAt(0)] || 1
     };
 
     R._bulbs = R._bulbs || [];
@@ -2676,7 +3717,7 @@ function buildRoom(ctx, rowN, col, roomNo) {
 
     fan(R, (R.lx0 + R.lx1) / 2, 5.3, fanSpeed);
 
-    bulb(R, lD - 1.2, 3.0, rng() < 0.3, zoneKey);
+    bulb(R, lD - 1.2, 3.0, rng() < ({ 1: 0.14, 2: 0.3, 3: 0.55 }[ctx.floorNumber] || 0.3), zoneKey);   // (v33) fewer working bulbs the higher you go
 
     // ---------- spiders and webs ----------
     placeWeb(R, R.lx0 + 0.03, 3.4, 0.9, 1.3, Math.PI / 2);
@@ -2905,120 +3946,90 @@ export function addRoomPlate(
 export function decorateCorridor(
     scene, collisionSystem, floorNumber, floorHeight, interaction
 ) {
-
+    // (v55) the hall is the garden now: this decorates the two WALKWAYS in front of the room doors
+    //       (wall lamps, blood, writing, papers, webs).  The ceiling tubes are in courtyard.js.
     const m = M();
-
     const rng = mulberry32(floorNumber * 7777 + 5);
-
     const ctx = { scene, cs: collisionSystem, floorNumber, floorHeight, interaction };
-
     const R = new RB(ctx, false);
-
     R.group.position.set(0, floorHeight, 0);
-
     const zoneKey = floorNumber + "-C";
-
-    // tube lights
-    [-9, -3, 3, 9].forEach((x, i) => {
-
-        const dead = (i + floorNumber) % 4 === 0;
-
-        R.box(m.iron, 1.3, 0.05, 0.2, x, 3.9, 0);
-
-        const mat = new THREE.MeshBasicMaterial({
-            color: dead ? 0x222222 : 0xcfe0ff
+    const WZ = DOOR_Z - 0.25;            // the face of the door walls
+    const WC = (DOOR_Z + 6.25) / 2 - 0.0;      // the middle of a walkway
+    // (v33) antique wall lamps: aged iron bracket + a small amber glass shade, between the doors.
+    // Each is a real, weaker light.  Ground floor: all burn; 1st: most; 2nd: most are dead.
+    [-1, 1].forEach((s, si) => {
+        [-8, 0, 8].forEach((x, xi) => {
+            const idx = si * 3 + xi;
+            const dead = floorNumber === 1 ? false : floorNumber === 2 ? idx % 3 === 1 : idx % 3 !== 0;
+            R.box(m.iron, 0.12, 0.34, 0.1, x, 2.0, s * (WZ - 0.09));
+            R.box(m.iron, 0.04, 0.04, 0.2, x, 2.34, s * (WZ - 0.15));
+            const mat = new THREE.MeshBasicMaterial({ color: dead ? 0x22252a : 0xb0bccb });
+            const shade = R._m(U.sph, mat, 0.17, 0.24, 0.17, x, 2.5, s * (WZ - 0.25), { keep: true });
+            const b = {
+                mesh: shade, mat, dead,
+                phase: rnd() * 100,
+                base: new THREE.Color(dead ? 0x22252a : 0xb0bccb),
+                zone: zoneKey, lvl: 1,
+                lightColor: 0xa4b4c8, k: 0.55
+            };
+            R._bulbs = R._bulbs || [];
+            R._bulbs.push(b);
+            anim.bulbs.push(b);
+            if (!anim.zones[zoneKey]) anim.zones[zoneKey] = [];
+            anim.zones[zoneKey].push(b);
         });
-
-        const tube = R._m(U.box, mat, 1.2, 0.04, 0.12, x, 3.86, 0, { keep: true });
-
-        const b = {
-            mesh: tube, mat, dead,
-            phase: rnd() * 100,
-            base: new THREE.Color(dead ? 0x222222 : 0xcfe0ff),
-            zone: zoneKey, lvl: 1, tube: true
-        };
-
-        R._bulbs = R._bulbs || [];
-
-        R._bulbs.push(b);
-
-        anim.bulbs.push(b);
-
-        if (!anim.zones[zoneKey]) anim.zones[zoneKey] = [];
-
-        anim.zones[zoneKey].push(b);
     });
-
-    // blood trail down the corridor
+    // blood trail along the north walkway
     const startX = -10 + rng() * 3;
-
     for (let i = 0; i < 16; i++) {
-
         R.decal(
             m.foot, 0.22, 0.45,
             startX + i * 0.85,
-            (i % 2 ? 0.2 : -0.2) + 0.3,
+            -WC + (i % 2 ? 0.2 : -0.2) + 0.3,
             Math.PI / 2 + (rng() - 0.5) * 0.3
         );
     }
-
-    R.decal(m.blood, 2.2, 2.2, startX + 13.5, 0.3, rng() * 6);
-
-    R.decal(m.blood, 1.2, 1.2, -8, -1.5, rng() * 6);
-
-    // hand prints and writing on the corridor wall
+    R.decal(m.blood, 2.2, 2.2, startX + 13.5, -WC + 0.3, rng() * 6);
+    R.decal(m.blood, 1.2, 1.2, -8, WC - 0.4, rng() * 6);
+    // hand prints and writing on the walkway walls
     for (let i = 0; i < 4; i++) {
-
         R.pln(
             m.hand, 0.3, 0.3,
-            -11 + rng() * 22, 0.9 + rng() * 0.9, -3.72,
+            -11 + rng() * 22, 0.9 + rng() * 0.9, -(WZ - 0.03),
             { rz: (rng() - 0.5) * 0.7 }
         );
     }
-
     const tt = textTex(
         ["LEAVE", "TOO LATE", "HE IS COMING", "NO EXIT"][floorNumber % 4],
         "#7d0a0a", 512, 192
     );
-
     if (tt) {
-
         const mat = new THREE.MeshBasicMaterial({
             map: tt, transparent: true, depthWrite: false,
             polygonOffset: true, polygonOffsetFactor: -2
         });
-
-        R.pln(mat, 3.2, 1.2, 5.5, 2.0, 3.72, { ry: Math.PI, keep: true });
+        R.pln(mat, 3.2, 1.2, 5.5, 2.0, WZ - 0.03, { ry: Math.PI, keep: true });
     }
-
-    // papers and rubble
+    // papers and rubble on both walkways
     for (let i = 0; i < 12; i++) {
-
+        const side = i % 2 ? 1 : -1;
         R.pln(
             m.note, 0.25, 0.32,
-            -12 + rng() * 24, 0.015, -2.5 + rng() * 5,
+            -12 + rng() * 24, 0.015, side * (WC + (rng() - 0.5) * 1.8),
             { rx: -Math.PI / 2, rz: rng() * 6 }
         );
     }
-
     // fallen chair
-    chair(R, -4 + rng() * 8, -2.2, true);
-
+    chair(R, -4 + rng() * 8, -WC + 0.2, true);
     // cobwebs + spiders at the corridor ends and ceiling
-    placeWeb(R, -10.9, 3.4, -3.65, 1.6, 0);
-
-    placeWeb(R, 10.9, 3.4, 3.65, 1.6, Math.PI);
-
-    placeWeb(R, 0, 3.5, 3.65, 1.4, Math.PI);
-
-    placeSpider(R, -10.9, 3.1, -3.6, 1.4, 0, Math.PI / 2);
-
-    placeSpider(R, 10.9, 3.1, 3.6, 1.2, Math.PI, Math.PI / 2);
-
-    hangSpider(R, -6, 0, 1.0, 0.8);
-
-    hangSpider(R, 6, 1, 1.4, 1.0);
-
+    placeWeb(R, -10.9, 3.4, -(WZ - 0.1), 1.6, 0);
+    placeWeb(R, 10.9, 3.4, WZ - 0.1, 1.6, Math.PI);
+    placeWeb(R, 0, 3.5, WZ - 0.1, 1.4, Math.PI);
+    placeSpider(R, -10.9, 3.1, -(WZ - 0.05), 1.4, 0, Math.PI / 2);
+    placeSpider(R, 10.9, 3.1, WZ - 0.05, 1.2, Math.PI, Math.PI / 2);
+    hangSpider(R, -6, -WC, 1.0, 0.8);
+    hangSpider(R, 6, WC, 1.4, 1.0);
     R.finish();
 }
 
@@ -3035,9 +4046,9 @@ export function setupHauntedAtmosphere(scene) {
 
     scene.fog = new THREE.FogExp2(0x0e0d0b, SETTINGS.fogDensity);
 
-    ambientLight = new THREE.AmbientLight(0xe6dcc4, SETTINGS.ambient);      // (brightened inside the hostel every frame: see applyLight)
+    ambientLight = new THREE.AmbientLight(0xdde2e8, SETTINGS.ambient);      // (brightened inside the hostel every frame: see applyLight)
 
-    hemiLight = new THREE.HemisphereLight(0xd8dccc, 0x8a7a64, PHONE ? 0.55 : 0.27);   // dirty green above, old brown-maroon bounce below
+    hemiLight = new THREE.HemisphereLight(0xd2d8de, 0x6e7378, PHONE ? 0.55 : 0.27);   // dirty green above, old brown-maroon bounce below
 
     scene.add(ambientLight);
 
@@ -3046,7 +4057,7 @@ export function setupHauntedAtmosphere(scene) {
     // two flickering lights that follow the player
     for (let i = 0; i < 2; i++) {
 
-        const l = new THREE.PointLight(0xe3bd72, 0, 11, 2);        // dim, dirty yellow tube/bulb
+        const l = new THREE.PointLight(0xa4b4c8, 0, 11, 2);        // dim, cold grey-blue tube/bulb (v35: no yellow)
 
         scene.add(l);
 
@@ -3113,7 +4124,7 @@ export function attachFlashlight(camera) {
     }
 
     flashlight = new THREE.SpotLight(
-        0xf2dfb4, SETTINGS.flashlight, 22, 0.46, 0.7, 1.8
+        0xe2e8f0, SETTINGS.flashlight, 22, 0.46, 0.7, 1.8
     );
 
     flashlight.position.set(0.15, -0.1, 0);
@@ -3124,13 +4135,13 @@ export function attachFlashlight(camera) {
 
     flashlight.target.position.set(0, 0, -5);
 
-    glow = new THREE.PointLight(0xffe6c0, 2.2, 4.5, 2);
+    glow = new THREE.PointLight(0xe4eaf2, 2.2, 4.5, 2);
 
     camera.add(glow);
 
     document.addEventListener("keydown", (e) => {
 
-        if (e.code === "KeyF" && !(PLAYER && PLAYER.hidden)) {
+if (e.code === "KeyF" && !(PLAYER && PLAYER.hidden) && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName || ""))) {
             flashOn = !flashOn;
             flashlight.visible = flashOn && !menuMode;
             glow.visible = flashOn && !menuMode;
@@ -3181,7 +4192,7 @@ function zoneOf(p) {
     if (p.y < -1.5 && p.x < -15) return "M";
 
     // outside in the yard
-    if (Math.abs(p.x) > 15 || Math.abs(p.z) > 15) return "Y";
+    if (Math.abs(p.x) > 15 || p.z < BUILDING_Z0 || p.z > BUILDING_Z1) return "Y";
 
     // terrace level and the roof of the terrace room
     if (p.y >= 12) {
@@ -3197,6 +4208,8 @@ function zoneOf(p) {
         return "T";
     }
 
+        // (v54) the open garden in the middle of the building is outdoors (moon, thin fog, the garden lamps)
+    if (p.y > -0.5 && p.y < 2.5 && inVoid(p.x, p.z, 0.3)) return "Y";
     // the secret cellar under the entrance room
     if (p.y < -0.5) return "U";
 
@@ -3214,8 +4227,8 @@ function zoneOf(p) {
         return p.x < 0 ? "S-L" : "S-R";
     }
 
-    if (p.z < -4 || p.z > 4) {
-
+        // (v55) the garden walkways (z +-(4 .. 9.5)) and the stair blocks count as the corridor zone
+    if (p.z < -DOOR_Z || p.z > DOOR_Z) {
         const row = p.z < 0 ? 0 : 4;
 
         const col =
@@ -3247,7 +4260,7 @@ function updateDust(dt, camera) {
 
         g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
 
-        dustPts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xd8c9a4, size: 0.03, transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        dustPts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xc4ccd6, size: 0.03, transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
 
         dustPts.frustumCulled = false;
 
@@ -3461,14 +4474,14 @@ export function updateHaunted(t, dt, camera, playing) {
 
             if (target) {
                 p.light.position.copy(target.pos);
-                p.light.color.setHex(target.lightColor || 0xffc27a);
+                p.light.color.setHex(target.lightColor || 0xa4b4c8);
             }
         }
 
         p.fade = Math.min(1, p.fade + dt * 4);
 
         p.light.intensity = target
-            ? SETTINGS.bulb * Math.max(ghostFx.power > 0.05 ? 0 : 0.8, target.lvl) * Math.max(ghostFx.power > 0.05 ? 0 : 0.8, target.power || 1) * p.fade
+            ? SETTINGS.bulb * Math.max(ghostFx.power > 0.05 ? 0 : 0.8, target.lvl) * Math.max(ghostFx.power > 0.05 ? 0 : 0.8, target.power || 1) * (target.k || 1) * p.fade
             : 0;
     }
 
@@ -3488,21 +4501,23 @@ export function updateHaunted(t, dt, camera, playing) {
             zone === "T" ? 0.042 :
             zone === "M" ? 0.004 :
             outside ? SETTINGS.fogDensity :
-            SETTINGS.fogIn;
+            SETTINGS.fogIn * lookCur.fogD;
 
         SCENE.fog.density += (wanted - SCENE.fog.density) * Math.min(1, dt * 1.5);
 
         // light inside, dark night outside: blend smoothly when you walk through the doors
         lightMix += ((outside ? 0 : 1) - lightMix) * Math.min(1, dt * 2.5);
 
+        updateLook(dt, zone, camera.position.y);
+
         applyLight();
 
-        // muted grey-brown fog (never purple / blue), the same on phone and PC;
-        // the sky behind it follows so far objects fade into the same colour
+        // muted grey fog, the same on phone and PC; the sky behind it follows so far objects fade into the same colour
+        // (v35) indoors the fog base is neutral-cool instead of warm brown: no yellow haze (outside is unchanged)
         SCENE.fog.color.setRGB(
-            0.050 + lightMix * 0.150,
-            0.046 + lightMix * 0.137,
-            0.039 + lightMix * 0.113
+            (0.050 - lightMix * 0.006) + lightMix * 0.150 * lookCur.fog[0],
+            0.046 + lightMix * 0.137 * lookCur.fog[1],
+            (0.039 + lightMix * 0.011) + lightMix * 0.113 * lookCur.fog[2]
         );
 
         if (SCENE.background && SCENE.background.isColor) SCENE.background.copy(SCENE.fog.color).multiplyScalar(0.8);
@@ -4088,13 +5103,62 @@ let lightMix = 0;           // 0 = outside (dark night), 1 = inside the hostel (
 
 let brightV = 1;            // the player's brightness setting
 
+// ======================================================
+// (v33) EACH FLOOR HAS ITS OWN LIGHT
+//   ground  : neutral, slightly brighter (you arrive here)   (v35: every yellow cast removed)
+//   first   : dim cold grey
+//   second  : cooler, blue shadows
+//   cellar  : the darkest, a faint amber (the hidden room "M" keeps the ground floor look)
+// The numbers glide while you climb or descend.
+// ======================================================
+const LOOKS = {
+    g: { amb: 1.08, col: new THREE.Color(0xe2e6ec), hemi: 1.06, sky: new THREE.Color(0xd2d8de), gnd: new THREE.Color(0x70757a), fog: [0.96, 1.0, 1.05], fogD: 1.0 },
+    f1: { amb: 0.98, col: new THREE.Color(0xd8dee8), hemi: 1.0, sky: new THREE.Color(0xcad2dc), gnd: new THREE.Color(0x666c74), fog: [0.94, 0.99, 1.06], fogD: 1.0 },
+    f2: { amb: 0.9, col: new THREE.Color(0xb8c6e4), hemi: 0.95, sky: new THREE.Color(0xa8b8d8), gnd: new THREE.Color(0x5e5a60), fog: [0.84, 0.93, 1.12], fogD: 1.15 },
+    u: { amb: 0.26, col: new THREE.Color(0xb6bcc8), hemi: 0.3, sky: new THREE.Color(0x70767f), gnd: new THREE.Color(0x2a2d32), fog: [0.36, 0.38, 0.42], fogD: 2.4 }
+};
+
+const lookCur = {
+    amb: 1, col: new THREE.Color(0xdde2e8), hemi: 1, sky: new THREE.Color(0xd2d8de), gnd: new THREE.Color(0x6e7378), fog: [1, 1, 1], fogD: 1
+};
+
+function updateLook(dt, zone, y) {
+
+    const L = LOOKS[zone === "U" ? "u" : zone === "M" ? "g" : y >= 8 ? "f2" : y >= 4 ? "f1" : "g"];
+
+    const k = Math.min(1, dt * 1.6);
+
+    lookCur.amb += (L.amb - lookCur.amb) * k;
+    lookCur.hemi += (L.hemi - lookCur.hemi) * k;
+    lookCur.fogD += (L.fogD - lookCur.fogD) * k;
+    lookCur.col.lerp(L.col, k);
+    lookCur.sky.lerp(L.sky, k);
+    lookCur.gnd.lerp(L.gnd, k);
+
+    for (let i = 0; i < 3; i++) lookCur.fog[i] += (L.fog[i] - lookCur.fog[i]) * k;
+}
+
 function applyLight() {
 
     const k = lightMix;
 
-    if (ambientLight) ambientLight.intensity = (SETTINGS.ambient + (SETTINGS.ambientIn - SETTINGS.ambient) * k) * brightV;
+    if (ambientLight) {
 
-    if (hemiLight) hemiLight.intensity = ((PHONE ? 0.55 : 0.27) + (SETTINGS.hemiIn - (PHONE ? 0.55 : 0.27)) * k) * brightV;
+        ambientLight.intensity = (SETTINGS.ambient + (SETTINGS.ambientIn * lookCur.amb - SETTINGS.ambient) * k) * brightV;
+
+        ambientLight.color.setHex(0xdde2e8).lerp(lookCur.col, k);
+    }
+
+    const hb = PHONE ? 0.55 : 0.27;
+
+    if (hemiLight) {
+
+        hemiLight.intensity = (hb + (SETTINGS.hemiIn * lookCur.hemi - hb) * k) * brightV;
+
+        hemiLight.color.setHex(0xd2d8de).lerp(lookCur.sky, k);
+
+        hemiLight.groundColor.setHex(0x6e7378).lerp(lookCur.gnd, k);
+    }
 }
 
 export function setBrightness(v) {

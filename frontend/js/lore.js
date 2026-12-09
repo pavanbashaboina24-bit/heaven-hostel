@@ -22,7 +22,7 @@ export const LETTERS = [
     { title: "Terrace notice", text: "NOTICE\n\nThe terrace door is locked from 8 PM. Residents who are found on the roof after dark will be fined.\n\n(Somebody has added in pencil: \"and the ones who lock it do not care who is still up there\".)" },
     { title: "Bloodstained hall ticket", text: "HALL TICKET - Ramu K. - 1st year B.Tech\n\nThe corner is stained brown. Across the photograph someone has written, over and over: \"he never reached the exam\"." },
     { title: "Warden's memo", text: "Memo to the trustees:\n\nThe matter of Room 204 is closed. The family has been told only that the boy fell ill. The rope has been burned.\n\nDo not repaint the corridor floor. It does not stay clean." },
-    { title: "Scratched into a page", text: "RAMU RAMU RAMU\n\nhe walks the halls at night looking for someone to listen\n\nif you hear the rope - hide. do not run. he hears running.\n\nhe does not always check the cupboards. he sometimes does." }
+    { title: "Scratched into a page", text: "RAMU RAMU RAMU\n\nhe walks the halls at night looking for someone to listen\n\nif you hear the chain - hide. do not run. he hears running.\n\nhe does not always check the cupboards. he sometimes does." }
 ];
 
 export const BOOKS = [

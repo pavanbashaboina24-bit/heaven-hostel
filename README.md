@@ -4,6 +4,7 @@ A first-person horror mystery that runs in the browser (three.js). A boy named R
 Find out why, solve his ten puzzles, and give his letter back.
 
 * Play on a **computer** (WASD + mouse) or a **phone / tablet** (touch controls appear by themselves).
+* The way down to the cellar (Room 106 trapdoor): stone steps you walk down, a long tunnel (about 27 m), then a junction room with two doors (puzzle room / corridor to the box room).
 * Spoilers and answers: `docs/puzzles.md`  (or press F12, type `hhSpoiler()` in the game).
 
 ## Folders
@@ -42,7 +43,6 @@ python app.py                   # open http://localhost:5000
 | Shift run, Space jump | RUN, JUMP |
 | F torch | LIGHT |
 | B bag | BAG |
-| H H  ring the old bell (the ghost comes: the run ends) | BELL (tap twice) |
 | Esc pause | II |
 
 Add `?touch=1` to the address to try the touch controls on a computer.
@@ -59,4 +59,4 @@ The game works fully; cloud save and the leaderboard are simply switched off.
 
 ## Credits
 Code, story and art: built for this project. All pictures and posters are original (no film characters);
-sounds are synthesised or from the original sound pack in `assets/sounds`.
+every sound is one of your own files in `assets/sounds` (see `docs/SOUND_AUDIT.md` for the file-by-file list; the iron chain is `chain.mp3`, played in 3D).

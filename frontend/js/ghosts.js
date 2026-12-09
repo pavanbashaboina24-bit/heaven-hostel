@@ -1,12 +1,14 @@
 import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
-import { createGhostModel } from "./ghostmodel.js";
+import { createGhostModel, buildChainLoop } from "./ghostmodel.js";
 import { anim, ghostFx } from "./haunted.js";
 import { audio } from "./audio.js";
 import { events } from "./events.js";
+import { DOOR_Z, DZ, BUILDING_Z0, BUILDING_Z1, inVoid } from "./layout.js";
 import { inventory } from "./inventory.js";
 import { taunt, speak } from "./ghostvoice.js";
+import { HATCH as CELLAR_HATCH, BOUNDS as CELLAR_BOUNDS, SPINE as CELLAR_SPINE, JUNC as CELLAR_JUNC, DOOR_A as CELLAR_DOOR_A, DOOR_B as CELLAR_DOOR_B,STEPS_X1 as CELLAR_STEPS_X1, CORR_END as CELLAR_CORR_END, stepsY as cellarStepsY } from "./cellarlayout.js";
 
 // ======================================================
 // THE GHOST OF HAVEN HOSTEL
@@ -18,24 +20,25 @@ import { taunt, speak } from "./ghostvoice.js";
 //
 //   HOW IT WORKS (everything is in this file + ghostmodel.js + audio.js):
 //
-//     SPAWN     an unseen spawn manager puts him in the hostel at random places and times, on
-//               any floor (never in view, never in a locked room, never on top of you)
-//     WANDER    a slow heavy walk along a waypoint graph that follows the REAL corridors, doors,
-//               stairs, the lawn and the back stairs.  He stops at odd places: observes, scans,
-//               tilts his head, looks BEHIND him, twitches, stands silently in a corner,
-//               sometimes crawls, sometimes goes back to a room he has just checked
+//     PLACE     (v42) he is put into the hostel ONCE, at one far-away valid waypoint, when a game
+//               (or a retry) begins.  There is no spawn cycle: he never disappears, never blinks
+//               out, never reappears near you.  His 3D model stays active the whole game.
+//     PATROL    (v42) the default state, for ever: a heavy walk along the waypoint graph that
+//               follows the REAL corridors, doors and stairs.  He walks ground floor -> stairs ->
+//               first floor -> stairs -> second floor (-> terrace) and back down again, visiting
+//               rooms and corridor junctions on each floor.  He pauses briefly: observes, scans,
+//               tilts his head, looks BEHIND him, at junctions he looks round.
 //     SUSPICIOUS he heard something (running, doors, light, things you touch): he STOPS, turns
 //               his head to it, listens ... and then goes to look
-//     SEARCH    looks round, checks rooms and hiding places (listens, knocks, slowly opens),
-//               sometimes PRETENDS TO LEAVE (feint) and comes back creeping
+//     SEARCH    looks round, checks rooms and hiding places (listens, knocks, slowly opens);
+//               when he finds nothing he goes back to PATROL from where he stands (v42: no fake leave)
 //     CHASE     he SAW you: fast (faster the longer it lasts); he screams and breathes
 //     ATTACK    only when he is really close AND has a clear way to you: grab, drag, game over
 //
 //     scenes of the DIRECTOR (rare, one at a time, never right after an escape):
-//     STALK     he follows you out of sight and is gone when you turn round
-//     BEHIND    he appears behind you and walks up slowly (he does not attack)
+//     STALK     he follows you (walking) and, when you spot him, simply walks away
 //     KNOCK     three knocks on the door of the room you are in, then the door opens slowly
-//     WATCH     he stands outside and watches you through a window
+//     (v42: BEHIND and WATCH needed a spawn out of nothing and are switched off)
 //     small scares: lights stutter, a door slams, a book falls, a shadow runs by, distant
 //               footsteps, whispers, laughter, a far knock
 //
@@ -97,6 +100,16 @@ export const GHOST_CFG = {
         }
     },
 
+    // (v42) continuous patrol
+    patrol: {
+        floorPicks: [5, 8],   // destinations on one floor before he walks to the next floor
+        corridorChance: 0.38, // share of destinations that are corridor junctions (not rooms)
+        junctionScan: 0.55,   // chance that he looks round when he reaches a corridor junction
+        idleChance: 0.45,     // chance of a short pause (observe / scan / tilt) after a destination
+        yardChance: 0.12,     // with the main door open: walks out onto the lawn now and then
+        initialMercy: 20      // seconds after the placement in which no director scene starts
+    },
+
     warnDist: 10,         // the "hide!" warning starts at this distance
     spawnMinDist: 22,     // he starts far away: you meet him WALKING, he never pops up next to you
     nearMinDist: 7,       // "near" spawns: behind you, at least this far
@@ -125,17 +138,19 @@ export const GHOST_STORY = {
 const FLOORS = [0, 4, 8, 12];      // 12 = the terrace
 
 // the cellar under Room 106 (cellar.js): Ramu comes down the ladder (walking, never popping up)
-const CELLAR = { x0: -6.2, x1: -0.8, z0: 7.9, z1: 14.1, y: -4, hatchX: -3.5, hatchZ: 10.5 };
+// (v51) the cellar is now steps + a tunnel + a junction room + two rooms (numbers: cellarlayout.js)
+const CELLAR = { x0: CELLAR_BOUNDS.x0, x1: CELLAR_BOUNDS.x1, z0: CELLAR_BOUNDS.z0, z1: CELLAR_BOUNDS.z1, y: -4, hatchX: CELLAR_HATCH.x, hatchZ: CELLAR_HATCH.z };
 const HOSTEL_FLOORS = 3;           // floors with a hall and rooms
 const EYE = 1.7;
 const DOOR_X = [-10.5, -3.5, 3.5, 10.5];
 const ROOM_CX = [-11, -3.5, 3.5, 11];
 const HALL_X = [-10.5, -7, -3.5, 0, 3.5, 7, 10.5];
 
+let SPIRAL_FREE = false;     // (v28) once the main door has been opened once, the back stairs are his too
 let SPIRAL_OPEN = false;     // the door at the top of the back stairs stands open (and is unlocked)
 let YARD_OPEN = false;       // the main door is open: the lawn in front of it is part of his patrol
 
-const LANE_Z = 2.4;     // the two free lanes along the hall (the middle is full of benches)
+const LANE_Z = (DOOR_Z + 6.25) / 2;     // (v55) the two lanes are the walkways in front of the room doors (the middle is the garden)
 
 const NAV = (function build() {
 
@@ -159,8 +174,9 @@ const NAV = (function build() {
     };
 
     // lane[fl][side] = nodes along that lane (side -1 = north lane, +1 = south lane)
-    const lane = [];
-
+        const lane = [];
+    const gardenEnd = [];
+    
     for (let fl = 0; fl < HOSTEL_FLOORS; fl++) {
 
         lane.push({ "-1": [], "1": [] });
@@ -178,10 +194,10 @@ const NAV = (function build() {
                 const x = DOOR_X[i];
 
                 const A = L[HALL_X.indexOf(x)];
-
-                const T = add(x, side * 4.0, fl, "door", { door: true });
-                const I1 = add(x, side * 6.5, fl, "room");
-                const I2 = add(ROOM_CX[i], side * 10, fl, "room");
+                // (v55) the doors are on the walkways round the garden (z +-9.5); the lane IS the walkway
+                const T = add(x, side * DOOR_Z, fl, "door", { door: true });
+                const I1 = add(x, side * (DOOR_Z + 2.5), fl, "room");
+                const I2 = add(ROOM_CX[i], side * (DOOR_Z + 6), fl, "room");
 
                 const locked = fl === 0 && side === -1 && (i === 0 || i === 3);
 
@@ -197,7 +213,29 @@ const NAV = (function build() {
                 link(I1, I2);
             }
         }
+        // ------------------------------------------------------------------
+        // (v55) the north and the south walkway are joined along the two ends of the garden
+        // (x +-10.5: the strip between the garden and the stair blocks)
+        // ------------------------------------------------------------------
+        for (const [k, ex] of [[0, -10.5], [6, 10.5]]) {
+            const mid = add(ex, 0, fl, "hall", { ring: true });
+            link(lane[fl]["-1"][k], mid);
+            link(mid, lane[fl]["1"][k]);
+            if (fl === 0) {
+                // on the ground floor the garden is open: the main path from end to end, round the fountain
+                const g = (x, z) => add(x, z, 0, "hall", { ring: true, garden: true });
+                const g1 = g(Math.sign(ex) * 8.0, 0), g2 = g(Math.sign(ex) * 4.6, 0), g3 = g(Math.sign(ex) * 3.0, 0);
+                const g4 = g(Math.sign(ex) * 1.9, 1.7);
+                link(mid, g1); link(g1, g2); link(g2, g3); link(g3, g4);
+                                gardenEnd.push(g4);
+            }
+        }
+        if (fl === 0 && gardenEnd.length === 2) {
+            const gm = add(0, 1.9, 0, "hall", { ring: true, garden: true });
+            link(gardenEnd[0], gm); link(gm, gardenEnd[1]);
+        }
     }
+
 
     // stairs: floor 0 -> 4 on the left, floor 4 -> 8 on the right.
     // (a short step along the wall of the hall leads to the foot of each flight)
@@ -263,10 +301,13 @@ link(y3, y5); link(y4, y6); link(y6, y7); link(y5, y8);
         for (let i = 0; i < N.length - 1; i++) link(N[i], N[i + 1]);
         link(N[4], Wn[0]); link(Wn[0], Wn[1]); link(Wn[1], Wn[2]); link(Wn[2], S[0]);
         for (let i = 0; i < S.length - 1; i++) link(S[i], S[i + 1]);
-        link(y8, N[0]); link(y7, S[4]);
-        const kn = add(14.5, 16.2, 0, "room", { yard: true });       // in front of the kitchen door
-        const kk = add(14.5, 20.0, 0, "room", { yard: true });       // inside the kitchen
-        link(y7, kn); link(kn, kk);
+        link(y8, N[0]);
+        // (v54) the kitchen moved east (x 17.5 .. 24.5): the way to the south path leads west of it, beside the hostel wall
+        const kn = add(21.0, 16.2, 0, "room", { yard: true });       // in front of the kitchen door
+        const kk = add(21.0, 20.0, 0, "room", { yard: true });       // inside the kitchen
+                const e1 = add(16.4, 17.5, 0, "room", { yard: true });
+        const e2 = add(16.4, 23.0, 0, "room", { yard: true });
+        link(y7, kn); link(kn, kk); link(y7, e1); link(e1, e2); link(e2, S[3]);
     }
 
     // (the paths over the roof are found by probing the real collision world: see addCrossings)
@@ -385,9 +426,10 @@ export class GhostSystem {
         // He is NOT shown when the door opens.  The voice scene (ghostvoice.js) plays first;
         // only after it ("ghost-door-voice-done") does he start, after a random wait.
         // (If the door is never opened, he starts on his own after a long, random time.)
-        events.on("main-door-unlocked", (d) => { this.doorSpawn = d || null; this.cool = rnd(70, 110); });
+        events.on("main-door-unlocked", (d) => { this.doorSpawn = d || null; this.cool = rnd(70, 110); });   // (the voice scene runs first; ghost-door-voice-done shortens the wait)
 
-        events.on("ghost-door-voice-done", () => { this.doorSpawn = null; this.cool = rnd(9, 26); });   // he comes from deep inside, never from the door you stand at
+        // (v51) after the voice scene he comes OUT of the main door that was just opened with the key
+        events.on("ghost-door-voice-done", () => { this.cool = rnd(2, 4); });
 
         // the ending cinematic: he is gone for good
         events.on("outro-start", () => { this.enabled = false; this.kill = null; this.model.setVisible(false); this.model.root.visible = false; });
@@ -410,8 +452,8 @@ export class GhostSystem {
 
         // ---- state ----
         this.enabled = false;          // false in practice mode / menus
-        this.state = "away";           // away | pending | wander | suspicious |
-                                       // search | chase | statue | stand | fade | kill
+        this.state = "unplaced";           // unplaced (only before the first placement) | patrol | suspicious |
+                                       // search | chase | kill (+ the director's scenes)
         this.cool = 30;
         this.life = 0;
         this.yaw = 0;
@@ -545,7 +587,7 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
 
             const b = this.cs.getBox(o);
 
-            if (b.max.x - b.min.x > 45 || b.max.z - b.min.z > 45) continue;
+            if (b.max.x - b.min.x > 60 || b.max.z - b.min.z > 60) continue;      // (v54) the long outer walls are 45 m now
 
             for (let f = 0; f < FLOORS.length; f++) {
                 const fy = FLOORS[f];
@@ -641,8 +683,8 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
             return !this.cs.check(p, 0.35, EYE);
         };
         for (let x = -13.5; x <= 13.51; x += STEP) {
-            for (let z = -13.5; z <= 13.51; z += STEP) {
-                if (free(x, z)) cell.set(x.toFixed(1) + "," + z.toFixed(1), NAV.add(x, z, 3, "hall"));
+            for (let z = BUILDING_Z0 + 1.5; z <= BUILDING_Z1 - 1.4; z += STEP) {      // (v54) the terrace is longer; no cell over the garden
+                if (!inVoid(x, z, 0.3) && free(x, z)) cell.set(x.toFixed(1) + "," + z.toFixed(1), NAV.add(x, z, 3, "hall"));
             }
         }
         const segFree = (a, b) => {
@@ -747,8 +789,11 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
             // the foot of the stairs (inside the fence): he can walk there to look around
             const af = ang(0);
             const foot = NAV.add(SP.cx + Math.cos(af) * 1.9, SP.cz + Math.sin(af) * 1.9, 0, "room", { y: rise, spiral: true });
-            NAV.link(prev, foot);
-
+NAV.link(prev, foot);
+            // (v28) the foot of the back stairs is joined to the paths on the ground: once the compound is his he can walk there from the lawn
+            for (const q of NAV.nodes) {
+                if (q.yard && q.fl === 0 && Math.hypot(q.x - foot.x, q.z - foot.z) < 9) NAV.link(foot, q);
+            }
             this.spiralNodes = NAV.nodes.filter((q) => q.spiral).length;
             this.spiralLinked = !!(tb && td < 6);
 
@@ -822,8 +867,8 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
 
         this.kill = null;
         this.dead = false;
-        this.state = "away";
-        this.cool = rnd(GHOST_CFG.firstSpawnDelay[0], GHOST_CFG.firstSpawnDelay[1]);
+        this.state = "unplaced";
+        this.cool = 0.4;               // (v42) placed (once) a moment after the game starts
         this.warn = 0;
         this.warnCd = 6;
         this.noiseLevel = 0;
@@ -859,6 +904,9 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
     // ==================================================
     // SPAWNING
     // ==================================================
+    // (v42) despawn() is NOT part of normal play any more.  It is used only when the game is reset,
+    // when the hidden room at the end of the story is entered (he can not follow) and when the
+    // ending starts.  After it the state is "unplaced" and he is placed again, once, by beginSpawn().
     despawn(silent) {
 
         this.visible = false;
@@ -869,7 +917,7 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
         this.dest = null;
         this.stairing = null;
         this.checking = null;
-        this.state = "away";
+        this.state = "unplaced";
         ghostFx.power = 0;
 
         // whatever scene he was in is over
@@ -877,8 +925,6 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
         this.idle = null; this.stalk = null; this.knock = null; this.watch = null; this.feint = null;
         this.silent = false; this.gait = "walk"; this.gaitT = 0; this.checkStyle = null;
         this.bpReset();
-
-        if (!silent) this.cool = rnd(this.L.cooldown[0], this.L.cooldown[1]);
     }
 
     // is a world position in front of the player's camera?
@@ -923,93 +969,70 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
     playerInside() {
         const p = this.camera.position;
         // the terrace (on the roof) counts as inside: he walks up there too
-if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
+if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) return true;
         // (v23) outside the hostel but inside the gate: he can hunt you there once the door has been opened
-        return YARD_OPEN && Math.abs(p.x) < 26 && Math.abs(p.z) < 26 && p.y < 3.4;
+        if (YARD_OPEN && Math.hypot(p.x + 20.5, p.z - 12) < 4.2 && p.y < 13.6) return true;   // (v28) on the back stairs
+        return YARD_OPEN && Math.abs(p.x) < 26 && Math.abs(p.z) < 31 && p.y < 3.4;
     }
 
-    // choose where he will appear (never in view, never locked, never unfair)
+    // (v42) choose the ONE place where he starts: a corridor waypoint far from the player, preferably
+    // on another floor, never locked, never in the player's view.  No randomness in time, no "near"
+    // spawns: he only ever starts far away and then WALKS.
     chooseSpawn() {
 
         const p = this.camera.position;
         const pf = this.playerFloor();
-        const near = Math.random() < this.L.near;
 
-        const hidden = this.player.hidden;
-
-        const tries = [];
+        const list = [];
 
         for (const n of NAV.nodes) {
 
-            if (n.locked) continue;
-            if (n.type === "door") continue;
+            if (n.locked || n.yard || n.spiral || n.roof) continue;
+            if (n.type !== "hall" || n.lobby) continue;
+            if (n.fl > 2) continue;                  // the hostel floors only
 
             const d = Math.hypot(n.x - p.x, n.z - p.z) + Math.abs(n.fl - pf) * 14;
 
-            let ok;
-
-            if (near) ok = d > GHOST_CFG.nearMinDist && d < 20;
-            else ok = d > Math.max(GHOST_CFG.spawnMinDist, hidden ? 16 : 0);
-
-            if (!ok) continue;
-
-            // never in front of the player's face
-            if (this.inView(n.x, n.z, near ? -0.2 : 0.15) && n.fl === pf && d < 40) {
-                if (!near) continue;
-            }
-
-            // "near" spawns: only behind or beside the player
-            if (near && this.inView(n.x, n.z, 0.35) && n.fl === pf) continue;
+            if (d < GHOST_CFG.spawnMinDist) continue;
 
             // not where a ray from the player reaches him
-            if (n.fl === pf && d < 28) {
+            if (n.fl === pf && d < 40) {
                 this.v1.set(p.x, p.y, p.z);
                 this.v2.set(n.x, n.y + EYE, n.z);
                 if (this.los(this.v1, this.v2, pf)) continue;
             }
 
-            tries.push(n);
+            list.push({ n, d });
         }
 
-        if (!tries.length) return null;
+        if (!list.length) return null;
 
-        // a few extra "far at the end of the hall" candidates for the rare statue
-        return pick(tries);
+        // one of the farthest few (so a retry does not always start him on the very same node)
+        list.sort((a, b) => b.d - a.d);
+
+        return pick(list.slice(0, Math.min(4, list.length))).n;
     }
 
+    // (v42) called once while he is "unplaced": puts him straight onto the chosen waypoint.
+    // (no pending state, no sound or light trick: nothing happens that could look like a spawn)
     beginSpawn() {
-
-        // the very first time: he comes out of the main door (the door that was just unlocked)
-        let n = null, fromDoor = false;
-
+        let n = null;
+        // (v51) first appearance: he steps out of the main door that has just been opened
         if (this.doorSpawn) {
-
-            fromDoor = true;
-
-
             n = nearestNode(this.doorSpawn.x, this.doorSpawn.z, 0, ["hall", "door", "room"]);
-
+            if (n && n.locked) n = null;
             this.doorSpawn = null;
         }
-
         if (!n) n = this.chooseSpawn();
 
         if (!n) {
-            this.cool = 6;
+            this.cool = 1;       // no valid place at this moment (e.g. the player stands everywhere in view): try again soon
             return;
         }
 
-        this.spawnPlan = { node: n, t: fromDoor ? rnd(1.2, 2.0) : rnd(2.5, 4.5) };
+        this.spawnPlan = { node: n, t: 0 };
 
-        this.state = "pending";
-
-        // before he is seen: a sound from the place he is about to appear
-        audio.ghostSfx(pick(["ropeScrape", "breath", "ropeScrape"]), n.x, n.y + 1.3, n.z, 0.9);
-
-        ghostFx.x = n.x;
-        ghostFx.z = n.z;
-        ghostFx.y = n.y;
-        ghostFx.power = 0.8;
+        this.finishSpawn();
     }
 
     finishSpawn() {
@@ -1030,48 +1053,24 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         this.curNode = n;
         this.yaw = Math.random() * Math.PI * 2;
 
-        // at the end of a hall, far from the player: the rare "statue"
-        const p = this.camera.position;
-        const far = Math.hypot(n.x - p.x, n.z - p.z);
-
-        let mode = "wander";
-
-        if (n.type === "hall" && n.fl === this.playerFloor() &&
-            far > 16 && far < 30 && Math.random() < GHOST_CFG.statueChance * 3) {
-
-            mode = "statue";
-        }
-        else if (n.type === "room" && n.fl === this.playerFloor() &&
-                 far < 24 && Math.random() < GHOST_CFG.roomStandChance * 2) {
-
-            mode = "stand";
-        }
-
-        // a scene chosen by the director (stalking, knocking, watching ...)
-        if (plan.mode) mode = "wander";
-
         this.visible = true;
         this.model.setVisible(true);
-        this.model.rope.reset(this.model.handPos(this.hand));
+        this.model.chain.reset(this.model.handPos(this.hand));
         this.model.root.visible = true;
-
-        this.life = rnd(this.L.life[0], this.L.life[1]);
-        this.flickerT = 0.9;           // he blinks into existence
 
         this.speed = 0;
         this.path = [];
+        this.pathI = 0;
         this.dest = null;
         this.pause = 0.2;
-        this.state = mode;
-        this.statueT = rnd(5, 8);
+        this.state = "patrol";
+        this.patrolFl = n.fl;
+        this.patrolDir = n.fl >= 2 ? -1 : 1;
+        this.floorPicks = 0;
+        this.flickerT = 0;
+        this.mercy = Math.max(this.mercy, GHOST_CFG.patrol.initialMercy);
 
-        if (mode === "statue" || mode === "stand") {
-            this.faceTo(p.x, p.z, true);
-        }
-
-        if (plan.mode) this.brainEnter(plan.mode, plan.data);
-
-        events.emit("ghost-spawn", { x: n.x, z: n.z, mode: plan.mode || mode });
+        events.emit("ghost-spawn", { x: n.x, z: n.z, mode: "patrol" });
     }
 
     // ==================================================
@@ -1211,7 +1210,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
     onHeard(pos) {
 
         if (this.state === "chase" || this.state === "kill") return;
-        if (this.state === "away" || this.state === "pending") return;
+        if (this.state === "unplaced") return;
         if (this.state === "statue") {
             this.vanish();
             return;
@@ -1225,9 +1224,9 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         // the scenes of the director (stalking, knocking, watching) are not interrupted by noises
         if (this.state === "stalk" || this.state === "knock" || this.state === "watch") return;
 
-        if (this.state === "feint") { this.feint = null; this.silent = false; this.state = "wander"; }
+        if (this.state === "feint") { this.feint = null; this.silent = false; this.state = "patrol"; }
 
-        if (this.state === "wander" || this.state === "stand") {
+        if (this.state === "patrol" || this.state === "stand") {
             this.state = "suspicious";
             this.idle = null;
             this.gait = "walk";
@@ -1258,7 +1257,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         this.seen = false;
         this.losT = 0.16;
 
-        if (sawIt && this.state !== "away" && this.state !== "pending") {
+        if (sawIt && this.state !== "unplaced") {
 
             this.witness = {
                 pos: sp.pos.clone(),
@@ -1454,17 +1453,27 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
                     [pos.x, pos.z + Math.cos(this.yaw) * move]
                 ];
 
-                for (const a of [0.55, -0.55, 1.1, -1.1, 1.6, -1.6]) {
-                    tries.push([
-                        pos.x + Math.sin(this.yaw + a) * move,
-                        pos.z + Math.cos(this.yaw + a) * move
-                    ]);
+                // (v31) go round the object: keep to ONE side (this.sidePref) until the way is clear again,
+                // and when it takes longer, allow bigger turns and a step away from the waypoint
+                if (!this.sidePref) this.sidePref = Math.random() < 0.5 ? 1 : -1;
+
+                const sp = this.sidePref;
+
+                for (const a of [0.55, 1.1, 1.6, 2.1, 2.6]) {
+                    for (const sgn of [sp, -sp]) {
+                        tries.push([
+                            pos.x + Math.sin(this.yaw + a * sgn) * move,
+                            pos.z + Math.cos(this.yaw + a * sgn) * move
+                        ]);
+                    }
                 }
+
+                // how far a detour may lead away from the waypoint (small at first, big when it keeps blocking)
+                const detour = move * (0.9 + Math.min(40, this.blocked * 30));
 
                 for (const t of tries) {
 
-                    // never step further from the waypoint than a small detour
-                    if (Math.hypot(wx - t[0], wz - t[1]) > dist + move * 0.9) continue;
+                    if (Math.hypot(wx - t[0], wz - t[1]) > dist + detour) continue;
 
                     if (this.free(t[0], t[1])) {
                         nx = t[0];
@@ -1481,6 +1490,9 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
                     nx = pos.x;
                     nz = pos.z;
                     this.blocked += dt;
+
+                    // this side is closed: try the other side
+                    if (this.blocked > 0.5 && this.blocked - dt <= 0.5) this.sidePref = -(this.sidePref || 1);
                 }
             }
         }
@@ -1537,6 +1549,23 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         this.speed = Math.hypot(nx - this.prevX, nz - this.prevZ) / Math.max(dt, 1e-4);
 
         return false;
+    }
+
+    // (v31) is the straight way from (x0, z0) to (x1, z1) free of walls, closed doors and objects?
+    lineFree(x0, z0, x1, z1) {
+
+        const d = Math.hypot(x1 - x0, z1 - z0);
+
+        const steps = Math.max(1, Math.ceil(d / 0.45));
+
+        for (let i = 1; i < steps; i++) {
+
+            const t = i / steps;
+
+            if (!this.free(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)) return false;
+        }
+
+        return true;
     }
 
     free(x, z) {
@@ -1619,13 +1648,20 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         this.stuckWhy = why;
 
-        if (this.playerSeesGhost() && this.state !== "chase") { this.vanish(); return; }
+        // (v42) never snapped to another spot where the player can see it: he just picks a new way
+        if (this.playerSeesGhost()) {
+
+            this.path = []; this.pathI = 0; this.dest = null; this.blocked = 0; this.stairing = null;
+            this.pause = 0.3;
+
+            return;
+        }
 
         let best = null, bd = 1e9;
 
         for (const n of NAV.nodes) {
 
-            if (n.locked || (n.spiral && !SPIRAL_OPEN)) continue;
+            if (n.locked || (n.spiral && !SPIRAL_FREE)) continue;
             if (Math.abs(n.y - this.gy) > 1.6) continue;
 
             const d = Math.hypot(n.x - pos.x, n.z - pos.z);
@@ -1633,7 +1669,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
             if (d < bd && d < 12 && this.free(n.x, n.z)) { bd = d; best = n; }
         }
 
-        if (!best) { this.vanish(); return; }
+        if (!best) { this.path = []; this.pathI = 0; this.dest = null; this.blocked = 0; return; }
 
         pos.x = best.x;
         pos.z = best.z;
@@ -1671,7 +1707,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         // standing still on purpose is fine (listening, staring, checking, knocking ...)
         const idle = this.pause > 0 || this.linger > 0 || this.checking || this.idle || this.state === "statue" || this.state === "stand" ||
-            this.state === "away" || this.state === "pending" || this.state === "fade" || this.state === "kill" || this.state === "cellar" || this.suspended ||
+            this.state === "unplaced" || this.state === "kill" || this.state === "cellar" || this.suspended ||
             this.stairing || this.waitT > 0 || this.stalk || this.knock || this.watch || this.feint;
 
         const moved = Math.hypot(pos.x - wd.x, pos.z - wd.z);
@@ -1748,8 +1784,8 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
     // FOOTSTEPS (called by the walk animation)
     // ==================================================
     onStep(side, run) {
-        // the footsteps are one looping sound that follows him
-        // (audio.ghostWalk, called every frame in update())
+        // (the chain's single clanks now come from audio.chainUpdate: a rhythm that depends on his distance and gait,
+        //  one clank at a time; the stride no longer adds its own)
     }
 
     // ==================================================
@@ -1763,7 +1799,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
             const c = this.recentRooms[Math.floor(Math.random() * (this.recentRooms.length - 1))];
 
-            if (c && !c.locked && !(c.yard && !YARD_OPEN) && !(c.spiral && !SPIRAL_OPEN)) return c;
+            if (c && !c.locked && c.fl === this.fl && !(c.yard && !YARD_OPEN) && !(c.spiral && !SPIRAL_FREE)) return c;   // (v42) same floor only: no detour to another storey
         }
 
         const n = this.pickWanderTargetBase();
@@ -1799,7 +1835,9 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         const seenSet = this.visitedNodes;
 
-        const nodesOf = (f) => NAV.nodes.filter((n) => n.fl === f && !n.locked && !(n.yard && !YARD_OPEN) && !(n.spiral && !SPIRAL_OPEN) &&
+        const P = GHOST_CFG.patrol;
+
+        const nodesOf = (f) => NAV.nodes.filter((n) => n.fl === f && !n.locked && !(n.yard && !YARD_OPEN) && !(n.spiral && !SPIRAL_FREE) &&
             (n.type === "hall" || n.type === "room" || n.type === "stair"));
 
         // what is still to do on a floor: every ROOM he has not been in (halls and
@@ -1812,8 +1850,6 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
             if (rooms.length) return rooms.filter((n) => !seenSet.has(n.i));
 
-            // a floor without rooms (the terrace): three places are enough, then he
-            // walks on to the next floor instead of searching the whole roof
             const doneHere = all.filter((n) => seenSet.has(n.i)).length;
 
             return doneHere >= 3 ? [] : all.filter((n) => !seenSet.has(n.i));
@@ -1821,41 +1857,83 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         const floors = [0, 1, 2, 3].filter((f) => nodesOf(f).length > 0);
 
-        // he searches ONE floor room by room, then walks up or down to the nearest
-        // floor that still has rooms he has not been in; when the whole hostel
-        // is done he starts again
+        const here = this.model.root.position;
+
+        // (v42) THE ROUTE: he works one floor, then walks up the stairs to the next one (ground -> first -> second
+        // -> terrace), turns round at the top and walks down again, over and over.  A floor is left after a handful
+        // of destinations (rooms and corridor junctions), so he is on a different floor every minute or so.
         if (this.patrolFl === null || floors.indexOf(this.patrolFl) < 0) {
             this.patrolFl = floors.indexOf(this.fl) >= 0 ? this.fl : floors[0];
+            this.floorPicks = 0;
         }
+
+        if (!this.patrolDir) this.patrolDir = 1;
+
+        if (this.floorPicks === undefined || this.floorPicks === null) this.floorPicks = 0;
+
+        if (this.floorQuota === undefined) this.floorQuota = Math.round(rnd(P.floorPicks[0], P.floorPicks[1]));
 
         let list = todo(this.patrolFl);
 
-        if (!list.length) {
+        if (this.floorPicks >= this.floorQuota || !list.length) {
 
-            let cand = floors.filter((f) => f !== this.patrolFl && todo(f).length > 0);
+            // the next floor in his direction; at the top (or bottom) he turns round
+            let nf = this.patrolFl + this.patrolDir;
 
-            if (!cand.length) {
+            if (floors.indexOf(nf) < 0) {
 
-                seenSet.clear();
+                this.patrolDir = -this.patrolDir;
 
-                cand = floors.filter((f) => f !== this.patrolFl);
+                nf = this.patrolFl + this.patrolDir;
 
-                if (!cand.length) cand = floors;
+                if (floors.indexOf(nf) < 0) nf = floors.find((f) => f !== this.patrolFl);
             }
 
-            cand.sort((a, b) => Math.abs(a - this.patrolFl) - Math.abs(b - this.patrolFl));
+            if (nf !== undefined) {
 
-            this.patrolFl = cand[0];
+                this.patrolFl = nf;
+
+                // the rooms of the floor he arrives on are new to him again
+                for (const q of nodesOf(nf)) seenSet.delete(q.i);
+            }
+
+            this.floorPicks = 0;
+
+            this.floorQuota = Math.round(rnd(P.floorPicks[0], P.floorPicks[1]));
 
             list = todo(this.patrolFl);
         }
 
-        const here = this.model.root.position;
         // (v23) with the main door open he sometimes walks straight out onto the lawn inside the gate
-        if (YARD_OPEN && Math.random() < 0.3) {
-            const lawn = NAV.nodes.filter((q) => q.yard && !q.locked);
-            if (lawn.length) { const q = pick(lawn); this.patrolFl = 0; return q; }
+        if (YARD_OPEN && Math.random() < P.yardChance) {
+
+            const lawn = NAV.nodes.filter((q) => (q.yard || (q.spiral && !q.roof && q.fl < 3)) && !q.locked);   // (v28) the lawn AND the back stairs
+
+            if (lawn.length) { const q = pick(lawn); this.patrolFl = q.fl || 0; this.floorPicks = 0; return q; }
         }
+
+        this.floorPicks++;
+
+        // (v42) a corridor junction instead of a room: he walks the halls as well as the rooms
+        if (nodesOf(this.patrolFl).some((n) => n.type === "hall")) {
+
+            if (Math.random() < P.corridorChance) {
+
+                const halls = nodesOf(this.patrolFl).filter((n) => n.type === "hall" && !n.lobby &&
+                    HALL_X.indexOf(n.x) >= 0 && Math.abs(Math.hypot(n.x - here.x, n.z - here.z)) > 5);
+
+                if (halls.length) {
+
+                    halls.sort((a, b) => Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z));
+
+                    // far enough to be a real walk, near enough not to cross the whole building
+                    return pick(halls.slice(Math.min(2, halls.length - 1), Math.min(6, halls.length)));
+                }
+            }
+        }
+
+        if (!list.length) list = nodesOf(this.patrolFl).filter((n) => n.type === "room" || n.type === "hall");
+
         // the nearest few: he goes room after room along the corridor
         const near = list.slice().sort((a, b) =>
             (Math.hypot(a.x - here.x, a.z - here.z) + Math.abs(a.fl - this.fl) * 12) -
@@ -1871,7 +1949,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
     // back to walking round the hostel (slowly, all floors, never standing still)
     toWander() {
 
-        this.state = "wander";
+        this.state = "patrol";
 
         this.path = [];
 
@@ -2091,23 +2169,30 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
     // ------------------------------------------------------------------
     maybeIdle() {
 
-        if (this.state !== "wander" || this.idle) return false;
+        if (this.state !== "patrol" || this.idle) return false;
 
         const r = Math.random();
 
         let kind = null;
 
-        if (r < 0.34) kind = null;              // just walks on
-        else if (r < 0.56) kind = "scan";
-        else if (r < 0.68) kind = "lookBack";
-        else if (r < 0.78) kind = "tilt";
-        else if (r < 0.85) kind = "twitch";
-        else if (r < 0.92) kind = "corner";
+        const P = GHOST_CFG.patrol;
+
+        // (v42) a junction of the corridors: he looks round, as a guard would
+        const cn = this.curNode;
+        const junction = cn && cn.type === "hall" && !cn.lobby && HALL_X.indexOf(cn.x) >= 0 && Math.abs(Math.abs(cn.z) - LANE_Z) < 0.3;
+
+        if (junction && Math.random() < P.junctionScan) kind = Math.random() < 0.7 ? "scan" : "lookBack";
+        else if (r > P.idleChance) kind = null;                 // just walks on
+        else if (r < P.idleChance * 0.45) kind = "scan";
+        else if (r < P.idleChance * 0.68) kind = "lookBack";
+        else if (r < P.idleChance * 0.86) kind = "tilt";
+        else if (r < P.idleChance * 0.93) kind = "twitch";
+        else if (r < P.idleChance * 0.97) kind = "corner";
         else kind = "stare";
 
         if (!kind) return false;
 
-        const D = { scan: [3, 6], lookBack: [3, 5], tilt: [2.4, 4.2], twitch: [1.3, 2.2], corner: [6, 12], stare: [3.5, 6.5] }[kind];
+        const D = { scan: [2, 3.6], lookBack: [2.2, 3.4], tilt: [1.6, 2.6], twitch: [1.0, 1.6], corner: [2.5, 4.5], stare: [2.2, 3.6] }[kind];
 
         this.idle = { kind, t: 0, dur: rnd(D[0], D[1]), s: Math.random() < 0.5 ? 1 : -1, yaw0: this.yaw, snd: false, face: null };
 
@@ -2311,12 +2396,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         // after an escape you get a breather
         if (this.searchKind === "lost") this.mercy = Math.max(this.mercy, 14);
 
-        // a fake escape: he walks away loudly ... and comes back quietly
-        if (this.searchKind === "lost" && !this.feintDone && Math.random() < (this.player.hidden ? 0.55 : 0.2)) {
-
-            if (this.beginFeint()) return;
-        }
-
+        // (v42) no fake leave any more: he loses you, and simply walks on with his patrol from where he stands
         this.feintDone = false;
 
         this.toWander();
@@ -2475,9 +2555,9 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         d.ev -= dt; d.stalk -= dt; d.knock -= dt; d.behind -= dt; d.window -= dt; d.shadow -= dt;
 
-        const calm = this.state === "wander" || this.state === "away";
+        const calm = this.state === "patrol";
 
-        const here = this.state !== "away" && this.state !== "pending";
+        const here = this.state !== "unplaced";
 
         const k = this.L.scare;
 
@@ -2521,7 +2601,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         for (const n of NAV.nodes) {
 
-            if (n.fl !== pf || n.locked || n.yard || (n.spiral && !SPIRAL_OPEN)) continue;
+            if (n.fl !== pf || n.locked || n.yard || (n.spiral && !SPIRAL_FREE)) continue;
 
             if (n.type !== "hall" && n.type !== "room" && !(opt.door && n.type === "door")) continue;
 
@@ -2561,21 +2641,11 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         return list.length ? list[Math.floor(Math.random() * list.length)] : null;
     }
 
-    // a spawn at a chosen node with a chosen scene (the lights stutter there first)
-    forceSpawn(n, mode, data) {
+    // (v42) the director can no longer conjure him up at a chosen place: he is always already in the
+    // hostel and the scenes use HIM, walking.  Kept as a stub so nothing that still calls it breaks.
+    forceSpawn() {
 
-        if (this.state !== "away" || !n) return false;
-
-        this.spawnPlan = { node: n, t: rnd(0.8, 1.5), mode, data };
-
-        this.state = "pending";
-
-        ghostFx.x = n.x;
-        ghostFx.z = n.z;
-        ghostFx.y = n.y;
-        ghostFx.power = 0.8;
-
-        return true;
+        return false;
     }
 
     // called when a forced spawn has appeared
@@ -2593,7 +2663,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         if (this.isHiding() || this.pSpd > 8) return false;
 
-        if (this.state === "away") {
+        if (this.state === "unplaced") {
 
             const n = this.pickNodeAround(15, 26, { behind: true, hidden: true });
 
@@ -2614,9 +2684,11 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
     // a ghost that suddenly stands BEHIND you and walks up slowly (never attacks)
     tryBehind() {
 
+        return false;           // (v42) needed a spawn behind the player: switched off
+
         if (this.isHiding() || this.pSpd > 7) return false;
 
-        if (this.state === "away") {
+        if (this.state === "unplaced") {
 
             const n = this.pickNodeAround(6.5, 10, { behind: true, los: true });
 
@@ -2907,7 +2979,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         const pf = this.playerFloor();
 
         // you must be INSIDE a room (not in the hall), behind a shut door
-        if (pf > 2 || Math.abs(c.z) < 4.6 || Math.abs(c.z) > 14.8) return false;
+        if (pf > 2 || !(c.z < -(DOOR_Z + 0.6) && c.z > BUILDING_Z0 + 0.2) && !(c.z > DOOR_Z + 0.6 && c.z < BUILDING_Z1 - 0.2)) return false;
 
         let rn = null, bd = 99;
 
@@ -2939,6 +3011,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         if (!dd || dd.d.isOpen) return false;
 
+        // (v54) the south doors open onto the courtyard walkway, the north ones onto the hall
         const A = nearestNode(T.x, Math.sign(T.z) * LANE_Z, pf, ["hall"]);
 
         if (!A) return false;
@@ -2948,7 +3021,7 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         const data = { T, A, dd, room: rn.room, inner };
 
-        if (this.state === "away") return this.forceSpawn(A, "knock", data);
+        if (this.state === "unplaced") return this.forceSpawn(A, "knock", data);
 
         const pos = this.model.root.position;
 
@@ -3116,7 +3189,9 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
 
         const c = this.camera.position;
 
-        if (this.state !== "away" || this.playerFloor() !== 0 || this.isHiding() || this.pSpd > 8) return false;
+        return false;           // (v42) needed a spawn on the lawn: switched off
+
+        if (this.state !== "unplaced" || this.playerFloor() !== 0 || this.isHiding() || this.pSpd > 8) return false;
 
         if (Math.abs(c.z) < 4.6 || Math.abs(c.z) > 14.8) return false;
 
@@ -3435,9 +3510,31 @@ if (Math.abs(p.x) < 15.2 && Math.abs(p.z) < 15.2) return true;
         }
     }
 
+    // (v42) used to fade him out.  He never disappears now: he turns away from the player and WALKS off
+    // along the corridors (to a waypoint away from you), and the patrol goes on from there.
     vanish() {
-        this.state = "fade";
-        this.fadeT = 0.7;
+
+        const pos = this.model.root.position;
+        const c = this.camera.position;
+
+        this.toWander();
+
+        let best = null, bd = -1;
+
+        for (const n of NAV.nodes) {
+
+            if (n.locked || n.yard || (n.spiral && !SPIRAL_FREE) || n.fl !== this.fl) continue;
+            if (n.type !== "hall" && n.type !== "room") continue;
+
+            const dp = Math.hypot(n.x - c.x, n.z - c.z);
+            const dg = Math.hypot(n.x - pos.x, n.z - pos.z);
+
+            if (dg < 6 || dg > 30 || dp < 12) continue;
+
+            if (dp > bd) { bd = dp; best = n; }
+        }
+
+        if (best) this.goTo(best.x, best.z, best.fl);
     }
 
     // ==================================================
@@ -3452,6 +3549,7 @@ update(dt, t) {
 
         // (v23) after the main door or the gate has been opened ONCE, the whole compound inside the gate is his
         YARD_OPEN = inventory.flag("yard_free") || inventory.flag("main_unlocked") || inventory.flag("gate_broken");
+        SPIRAL_FREE = SPIRAL_OPEN || YARD_OPEN;
 
         // Room 101 and Room 104 are shut with a chain until you use their key; after that he may go in too
         for (const n of NAV.nodes) {
@@ -3466,7 +3564,7 @@ update(dt, t) {
         // the hidden room at the end of the game: he can not follow you there
         if (this.suspended) {
 
-            if (this.state !== "away" || this.visible) this.despawn(true);
+            if (this.state !== "unplaced" || this.visible) this.despawn(true);
 
             return;
         }
@@ -3478,8 +3576,7 @@ update(dt, t) {
 
         if (this.dead) return;
 
-        // ---------------- nothing happens before the main door's lock is opened ----------------
-        if (!inventory.flag("main_unlocked")) return;
+        // (v42) no gate any more: he is in the hostel from the first moment of the game, walking his patrol.
 
         // ---------------- the player is down in the cellar ----------------
         if (this.cellarVisit(dt)) return;
@@ -3489,8 +3586,12 @@ update(dt, t) {
 
         this.brainTick(dt);
 
-        // ---------------- not here ----------------
-        if (this.state === "away") {
+        // ---------------- not placed yet (only at the start / after a reset / after the hidden room) ----------------
+        // This is NOT a spawn cycle: it happens once, then he stays for the whole game.
+        if (this.state === "unplaced") {
+
+            // (v51) he stays shut inside until the main door has been opened with its key
+            if (!inventory.flag("main_unlocked")) { ghostFx.power = Math.max(0, ghostFx.power - dt); return; }
 
             this.cool -= dt;
 
@@ -3499,18 +3600,6 @@ update(dt, t) {
             audio.ghostFear = Math.max(0, audio.ghostFear - dt * 0.5);
 
             if (this.cool <= 0) this.beginSpawn();
-
-            return;
-        }
-
-        if (this.state === "pending") {
-
-            this.spawnPlan.t -= dt;
-
-            // lights stutter where he is about to appear
-            ghostFx.power = 0.7 + Math.sin(this.clock * 20) * 0.2;
-
-            if (this.spawnPlan.t <= 0) this.finishSpawn();
 
             return;
         }
@@ -3542,10 +3631,10 @@ update(dt, t) {
 
         switch (this.state) {
 
-            case "wander": {
+            case "patrol": {
 
-                this.life -= dt;
-
+                // (v42) PATROL never ends by itself: no life timer, no fading out.
+                // (he is suspicious first when he only HEARS something: see onHeard)
                 if (this.seen) { this.startChase(); break; }
 
                 // standing still ON PURPOSE: observing, looking behind him, tilting his head ...
@@ -3582,28 +3671,13 @@ update(dt, t) {
 
                     if (this.advance(dt, L.walk * (crawl ? 0.5 : 1) * (this.gaitT > 0 ? 0.4 : 1), 3.0)) {
 
-                        this.pause = rnd(0.1, 0.5);
+                        this.pause = rnd(0.05, 0.3);
 
                         if (crawl) { this.gait = "walk"; this.gaitT = 0.7; }
                         else this.maybeIdle();
                     }
 
                     move = true;
-                }
-
-                // he may BLINK OUT in front of your eyes, to turn up somewhere else later
-                this.blinkT = (this.blinkT || 0) - dt;
-
-                if (this.blinkT <= 0) {
-
-                    this.blinkT = 0.6;
-
-                    if (this.mercy <= 0 && !this.idle && !this.seen && Math.random() < 0.02 * L.scare) {
-
-                        const dd = Math.hypot(this.camera.position.x - pos.x, this.camera.position.z - pos.z);
-
-                        if (dd > 9 && dd < 30 && this.playerSeesGhost()) { this.vanish(); break; }
-                    }
                 }
 
                 break;
@@ -3805,7 +3879,10 @@ update(dt, t) {
                     this.goTo(tx, tz, tf);
 
                     // a clear straight line: skip the waypoints
-                    if (this.seen && tf === this.fl && dist < 16 && this.blocked < 0.6 && !this.stairing) {
+                    // (v31) ...but only when nothing stands in the way (a table, a counter, a shelf ...):
+                    // otherwise he follows the corridors / doorways round it and never stops at it
+                    if (this.seen && tf === this.fl && dist < 16 && this.blocked < 0.6 && !this.stairing &&
+                        this.lineFree(pos.x, pos.z, c.x, c.z)) {
                         this.path = [];
                         this.dest = { x: c.x, z: c.z, fl: tf };
                     }
@@ -3872,7 +3949,7 @@ update(dt, t) {
                 // blinks out
                 model.setVisible(Math.sin(this.clock * 50) > -0.2 && this.fadeT > 0);
 
-                if (this.fadeT <= 0) this.despawn(false);
+                if (this.fadeT <= 0) this.toWander();
 
                 break;
             }
@@ -3925,8 +4002,7 @@ update(dt, t) {
         }
 
         // ---- sound + light effects around him ----
-        // (creeping: no footsteps; crawling: only a soft scrape)
-        audio.ghostWalk(pos.x, pos.y + 0.1, pos.z, (this.state === "fade" || this.silent) ? 0 : (this.gait === "crawl" ? this.speed * 0.4 : this.speed), run);
+        // (the ghost's footsteps are removed: he moves in silence)
 
         this.effects(dt);
 
@@ -3958,7 +4034,7 @@ update(dt, t) {
 
         const c = this.camera.position;
 
-        return c.y < -1.0 && c.x > CELLAR.x0 && c.x < CELLAR.x1 && c.z > CELLAR.z0 && c.z < CELLAR.z1;
+        return c.y < -1.0 && c.x > CELLAR.x0 && c.x < CELLAR.x1 && c.z > CELLAR.z0 && c.z < CELLAR.z1;   // (v51: the whole underground, steps to rooms)
     }
 
     // Room 106 -> the ladder -> the cellar.  He comes down WALKING, then goes straight for you.
@@ -3985,7 +4061,7 @@ update(dt, t) {
 
                 this.dest = null;
 
-                this.state = "wander";
+                this.state = "patrol";
 
                 this.pause = 1.5;
             }
@@ -4000,7 +4076,7 @@ update(dt, t) {
         if (cv.phase === "wait") {
 
             // normal roaming until he stands over the trapdoor
-            if (this.state === "wander" && this.visible && this.fl === 0 &&
+            if (this.state === "patrol" && this.visible && this.fl === 0 &&
                 Math.hypot(pos.x - CELLAR.hatchX, pos.z - CELLAR.hatchZ) < 2.4) {
 
                 cv.phase = "descend";
@@ -4027,44 +4103,42 @@ update(dt, t) {
         model.eyePos(this.eye);
 
         if (cv.phase === "descend") {
-
-            cv.t += dt;
-
-            const k = Math.min(1, cv.t / 3.0);
-
-            pos.set(CELLAR.hatchX, CELLAR.y * k, CELLAR.hatchZ);
-
-            this.gy = CELLAR.y * k;
-
-            this.speed = 1.3;
-
-            this.yaw = Math.atan2(-(c.x - pos.x), -(c.z - pos.z));
-
-            model.root.rotation.y = this.yaw;
-
-            model.floorY = this.gy;
-
-            if (k >= 1) cv.phase = "come";
+            // he starts at the trapdoor and walks down the steps, along the tunnel
+            cv.phase = "come";
+            cv.i = 0;
+            pos.set(CELLAR_SPINE[0].x, 0, CELLAR_SPINE[0].z);
+            this.gy = 0;
         }
-        else {
-
-            const dx = c.x - pos.x, dz = c.z - pos.z, d = Math.hypot(dx, dz) || 1;
-
-            this.yaw = Math.atan2(-dx, -dz);
-
+        {
+            // (v51) he walks the way you walked: steps -> tunnel -> junction room -> (door) -> your room
+            const route = CELLAR_SPINE.slice(1).map((s) => ({ x: s.x, z: s.z, door: null }));
+            if (c.x > CELLAR_JUNC.x1 + 0.1) route.push({ x: CELLAR_DOOR_A.x - 0.4, z: CELLAR_DOOR_A.z, door: "A" }, { x: CELLAR_DOOR_A.x + 0.7, z: CELLAR_DOOR_A.z, door: null });
+            else if (c.z > CELLAR_JUNC.z1 + 0.1) route.push({ x: CELLAR_DOOR_B.x, z: CELLAR_DOOR_B.z - 0.4, door: "B" },{ x: CELLAR_DOOR_B.x, z: CELLAR_DOOR_B.z + 0.7, door: null }, { x: CELLAR_CORR_END.x, z: CELLAR_CORR_END.z, door: null });
+            cv.i = Math.min(cv.i || 0, route.length);
+            let tx = c.x, tz = c.z;
+            if (cv.i < route.length) {
+                tx = route[cv.i].x; tz = route[cv.i].z;
+                if (route[cv.i].door && !cv.opened) { cv.opened = route[cv.i].door; events.emit("cellar-door-open", cv.opened); }
+                if (Math.hypot(tx - pos.x, tz - pos.z) < 0.3) {
+                    // he stands a moment in front of a door while it swings open
+                    if (route[cv.i].door && (cv.dw = (cv.dw || 0) + dt) < 1.2) { tx = pos.x; tz = pos.z; }
+                    else { cv.i++; cv.dw = 0; }
+                }
+            }
+            const ex = tx - pos.x, ez = tz - pos.z, el = Math.hypot(ex, ez) || 1;
+            if (el > 0.05) this.yaw = Math.atan2(-ex, -ez);
             model.root.rotation.y = this.yaw;
-
-            model.floorY = CELLAR.y;
-
             this.speed = this.L.chase * 0.6;
-
-            pos.x += (dx / d) * this.speed * dt;
-
-            pos.z += (dz / d) * this.speed * dt;
-
-            pos.y = CELLAR.y;
-
-            this.gy = CELLAR.y;
+            cv.t += dt;
+            if (el > 0.05) {
+                pos.x += (ex / el) * this.speed * dt;
+                pos.z += (ez / el) * this.speed * dt;
+            }
+            else this.speed = 0;
+            pos.y = pos.x < CELLAR_STEPS_X1 ? cellarStepsY(pos.x) : CELLAR.y;
+            this.gy = pos.y;
+            model.floorY = this.gy;
+            const dx = c.x - pos.x, dz = c.z - pos.z, d = Math.hypot(dx, dz) || 1;
 
             if (d < 1.0) {
 
@@ -4088,7 +4162,6 @@ update(dt, t) {
 
         model.update(dt, { speed: this.speed, run: false, look: c, open: undefined, calm: 1, leftTo: null, rightTo: null }, null, false);
 
-        audio.ghostWalk(pos.x, pos.y + 0.1, pos.z, this.speed, false);
 
         ghostFx.x = pos.x; ghostFx.y = pos.y; ghostFx.z = pos.z;
 
@@ -4127,6 +4200,85 @@ update(dt, t) {
         this.warnCd = 10;
 
         events.emit("ghost-chase", {});
+    }
+
+    // (v43) what stands between his chain and your ears: thick walls, tall furniture and closed room doors on the
+    // straight line from him to you (or to your hiding place).  A few times a second, never every frame.
+    // Returns { walls: 0..4 (a smooth weight), door: 0|1 }.  Another floor is handled by audio.js (height).
+    chainOcclusion(dt, pos) {
+
+        const occ = this.chainOcc || (this.chainOcc = { walls: 0, door: 0 });
+
+        this.chainOccT = (this.chainOccT || 0) - dt;
+
+        if (this.chainOccT > 0) return occ;
+
+        this.chainOccT = 0.2;
+
+        const pp = this.player.pos;
+
+        const same = floorOf(pp.y - EYE) === this.fl;
+
+        const hd = Math.hypot(pp.x - pos.x, pp.z - pos.z);
+
+        if (!same || hd > 30 || hd < 0.4) { occ.walls = 0; occ.door = 0; return occ; }
+
+        const a = this._oa || (this._oa = new THREE.Vector3()), b = this._ob || (this._ob = new THREE.Vector3());
+
+        const dir = this._od || (this._od = new THREE.Vector3());
+
+        // from his chest to where you are (inside the cupboard when hiding)
+        a.set(pos.x, this.gy + 1.2, pos.z);
+        b.set(pp.x, pp.y, pp.z);
+
+        dir.subVectors(b, a);
+
+        const dist = dir.length();
+
+        dir.multiplyScalar(1 / dist);
+
+        this.ray.set(a, dir);
+        this.ray.near = 0.05;
+        this.ray.far = dist;
+
+        const hits = this.ray.intersectObjects(this.losLists[clamp(this.fl, 0, 3)], false);
+
+        if (!this.doorSet) {
+
+            this.doorSet = new Set();
+
+            for (const dd of this.doors) { this.doorSet.add(dd.mesh); if (dd.d && dd.d.pivot) this.doorSet.add(dd.d.pivot); }
+        }
+
+        const isDoor = (o) => { for (let i = 0; o && i < 4; i++, o = o.parent) if (this.doorSet.has(o)) return true; return false; };
+
+        const seen = new Set();
+
+        let walls = 0, door = 0;
+
+        for (const h of hits) {
+
+            const o = h.object;
+
+            if (seen.has(o)) continue;
+
+            seen.add(o);
+
+            // the cupboard / bed you are IN is not "a wall between us": acoustics for it are in audio.js (hiding)
+            if (this.isHiding() && dist - h.distance < 1.1) continue;
+
+            if (isDoor(o)) { door = 1; continue; }
+
+            // a long solid thing (wall) counts fully, furniture only a little
+            const bx = this.cs.getBox(o);
+
+            walls += Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z) > 2.5 ? 1 : 0.35;
+        }
+
+        occ.walls = Math.min(walls, 4);
+        occ.door = door;
+
+        return occ;
     }
 
     // ==================================================
@@ -4168,7 +4320,7 @@ update(dt, t) {
             this.warnCd = 16 - 9 * this.warn;
         }
 
-        // breathing when he is near, scraping rope while he walks
+        // breathing when he is near, dragging his chain while he walks
         this.breathCd -= dt;
 
         const chasing = this.state === "chase";
@@ -4191,12 +4343,22 @@ update(dt, t) {
             audio.ghostSfx(Math.random() < 0.25 ? "scream" : "growl", pos.x, this.eye.y, pos.z, 0.65);
         }
 
-        // the heavy iron chain he drags: spatial, louder and brighter the closer he is, quiet when he is far
-        {
-            const moving = this.speed > 0.4 || this.state === "chase";
-            const lvl = Math.pow(clamp(1 - d / 17, 0, 1), 1.35);
-            audio.chainUpdate(pos.x, pos.y + 0.15, pos.z, this.silent ? 0 : (moving ? lvl * (this.state === "chase" ? 1.2 : 1) * (this.gait === "crawl" ? 1.25 : 1) : lvl * 0.1));
-        }
+        // the heavy iron chain he drags (chain.mp3): true 3D sound at his real position.  audio.js works out the distance
+        // to the camera, the volume curve, the muffling and the panning; here we only say how he is moving.
+        // (v43) the chain is NEVER stopped because you hide: audio.js hears it from your hiding place and shapes it by the
+        // cupboard, doors and walls.  `occ` = what stands between him and you; `inspect` = he stands and checks / listens
+        // (the chain shifts in his hand).  Neither changes what he knows or does: sound only goes from him to you.
+        const standing = this.speed < 0.15;
+
+        audio.chainUpdate(pos.x, pos.y + 0.15, pos.z, {
+            speed: this.speed,
+            run: this.state === "chase",
+            crawl: this.gait === "crawl",
+            chase: this.state === "chase",
+            mute: this.state === "fade",
+            inspect: standing && (!!this.checking || this.state === "search" || this.state === "suspicious" || (this.isHiding() && d < 9)),
+            occ: this.chainOcclusion(dt, pos)
+        });
 
         // while you hide and he prowls near you: the footsteps outside, a creak, a breath, a knock, a whisper
         this.roamCd -= dt;
@@ -4298,6 +4460,7 @@ update(dt, t) {
             dirX: dx,
             dirZ: dz,
             fromHiding,
+            stay: this.onBackStairs(cam.position) || this.inYard(cam.position),   // (v51) on the back stairs, (v55) and anywhere outside the hostel but inside the gate: he kills you right there, no dragging
             shake: 1,
             yaw: Math.atan2(-dx, -dz),
             hist: [],
@@ -4327,8 +4490,8 @@ update(dt, t) {
         this.path = [];
         this.dest = null;
 
-        // choose the room he will drag you to (same floor, not locked)
-        this.planDrag();
+        // choose the room he will drag you to (same floor, not locked); not on the back stairs
+        if (!k.stay) this.planDrag();
 
         audio.ghostKill();
 
@@ -4339,6 +4502,22 @@ update(dt, t) {
         events.emit("ghost-kill", {});
 
         this.model.setVisible(true);
+    }
+
+        // (v55) outside the hostel building but inside the compound wall / the gate (the yard, the graveyard, the lawn)
+    inYard(p) {
+        const feet = p.y - EYE;
+        if (feet < -0.6) return false;                                   // underground (cellar, Ramu's room): not here
+        if (Math.abs(p.x) < 15.4 && p.z > BUILDING_Z0 - 0.4 && p.z < BUILDING_Z1 + 0.4 && feet < 13) return false;   // in the building (or on its roof)
+        return Math.abs(p.x) < 27.3 && Math.abs(p.z) < 32.8;
+    }
+
+    // (v51) is this camera position on the back stairs (the iron spiral at -20.5, 12) or on its bridge?
+    onBackStairs(p) {
+        const feet = p.y - EYE;
+        if (Math.hypot(p.x + 20.5, p.z - 12) < 4.6 && feet > 0.9) return true;
+        if (p.x < -14.0 && p.x > -20.5 && Math.abs(p.z - 12) < 1.6 && feet > 9) return true;
+        return false;
     }
 
     planDrag() {
@@ -4370,8 +4549,8 @@ update(dt, t) {
 
             if (n.fl !== k.camFl || n.type !== "room" || n.locked) continue;
 
-            // the deep node of the room
-            if (Math.abs(n.z) < 8.5) continue;
+                        // the deep node of the room  (v54: the south rooms start at z 19)
+            if (Math.abs(n.z) - DZ < 8.5) continue;
 
             const d = Math.hypot(n.x - m.x, n.z - m.z);
 
@@ -4500,7 +4679,7 @@ update(dt, t) {
             if (k.t >= 1.3) { k.phase = 2; k.t = 0; }
         }
 
-        // ============ PHASE 2: the rope ============
+        // ============ PHASE 2: the chain ============
         else if (k.phase === 2) {
 
             const p = clamp(k.t / 2.0, 0, 1);
@@ -4508,7 +4687,7 @@ update(dt, t) {
             m.x = base.x + k.dirX * 0.6;
             m.z = base.z + k.dirZ * 0.6;
             m.y = base.y - EYE;
-            // the rope end is tied round your neck (just below the camera)
+            // the chain end is closed round your neck (just below the camera)
             this.neck.set(
                 base.x + k.dirX * 0.1,
                 base.y - 0.3,
@@ -4538,8 +4717,13 @@ update(dt, t) {
             // (no dimming while he grabs you: the scene keeps its normal brightness)
             this.dark(0);
 
-            if (k.t >= 2.0) {
-
+            if (k.t >= 2.0 && k.stay) {
+                // (v51) back stairs: no dragging into the hostel, the last moments happen here
+                k.phase = 5;
+                k.t = 0;
+                k.shake = 0.6;
+            }
+            else if (k.t >= 2.0) {
                 k.phase = 3;
                 k.t = 0;
 
@@ -4552,7 +4736,7 @@ update(dt, t) {
                 k.seq = 0;
                 k.pi = 0;
 
-                // the rope has to turn him round: first he walks to the first node
+                // the chain has to turn him round: first he walks to the first node
                 this.yaw = this.yaw;
             }
         }
@@ -4566,7 +4750,7 @@ update(dt, t) {
 
             open = 0.6;
 
-            // he walks the graph path, pulling the rope
+            // he walks the graph path, pulling the chain
             const path = k.path;
 
             if (path && path.length && k.pi < path.length) {
@@ -4715,11 +4899,21 @@ update(dt, t) {
             open = 1;
 
             // the camera stays where the trail ended, looking up at him
-            this.trailPoint(this.v2, 1.2);
-
-            camX = this.v2.x;
-            camZ = this.v2.z;
-            camY = FLOORS[k.camFl] + 0.7;
+            if (k.stay) {
+                // (v51) on the stairs: you are on your knees on the step where he caught you
+                m.x = base.x + k.dirX * 0.6;
+                m.z = base.z + k.dirZ * 0.6;
+                m.y = base.y - EYE;
+                camX = base.x;
+                camZ = base.z;
+                camY = base.y - 0.7;
+            }
+            else {
+                this.trailPoint(this.v2, 1.2);
+                camX = this.v2.x;
+                camZ = this.v2.z;
+                camY = FLOORS[k.camFl] + 0.7;
+            }
 
             this.neck.set(camX, camY - 0.18, camZ);
 
@@ -4784,7 +4978,8 @@ update(dt, t) {
 
                 k.shown = true;
 
-                this.showDeath(k.roomNode ? k.roomNode.room : null);
+                if (k.stay) this.showDeath(null, this.onBackStairs(cam.position) ? "He caught you on the back stairs. Nobody heard you." : "He caught you in the yard, right where you stood. Nobody heard you.");
+                else this.showDeath(k.roomNode ? k.roomNode.room : null);
             }
 
             // keep the last picture
@@ -4825,14 +5020,13 @@ update(dt, t) {
         }
 
         // the ghost's own height
-        if (k.phase >= 3) {
+        if (k.phase >= 3 && !k.stay) {
             m.y = this.gy;
         }
 
-        // ---- the ghost body + rope ----
+        // ---- the ghost body + chain ----
         if (k.phase !== 3) this.speed = 0;
 
-        audio.ghostWalk(m.x, m.y + 0.1, m.z, this.speed, false);
 
         model.update(dt, {
             speed: k.phase === 3 ? this.speed : 0,
@@ -4853,18 +5047,15 @@ update(dt, t) {
         ghostFx.y = this.gy;
     }
 
-    // ---- the loop of rope around your neck (seen at the bottom of the view) ----
+    // ---- the loop of iron chain around your neck (seen at the bottom of the view) ----
     noose(on, p, base, cx, cy, cz) {
 
         if (!this.nooseMesh) {
 
             const M = this.model.M;
 
-            this.nooseMesh = new THREE.Mesh(
-                new THREE.TorusGeometry(0.17, 0.024, 8, 24), M.rope
-            );
-
-            this.nooseMesh.frustumCulled = false;
+            // (the loop round your neck is now a ring of iron chain links, like the chain in his hand)
+            this.nooseMesh = buildChainLoop(M, 0.17);
 
             this.scene.add(this.nooseMesh);
         }
@@ -5036,7 +5227,7 @@ update(dt, t) {
 
         this.model.setVisible(true);
 
-        this.model.rope.reset(this.model.handPos(this.hand));
+        this.model.chain.reset(this.model.handPos(this.hand));
 
         this.model.root.visible = true;
 
@@ -5048,7 +5239,7 @@ update(dt, t) {
 
         this.dest = null;
 
-        this.state = "wander";
+        this.state = "patrol";
 
         this.seen = true;
 

@@ -30,7 +30,7 @@ def save():
     data = body.get("data")
     if not isinstance(data, dict):
         return jsonify(error="Send {data: {...}}"), 400
-    puzzles = max(0, min(9, int(body.get("puzzles", 0) or 0)))
+    puzzles = max(0, min(10, int(body.get("puzzles", 0) or 0)))
     db = get_db()
     db.execute(
         "INSERT INTO progress (player_id, data, puzzles, updated_at) VALUES (?, ?, ?, datetime('now')) "

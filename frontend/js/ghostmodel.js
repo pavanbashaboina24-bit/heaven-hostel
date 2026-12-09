@@ -2,7 +2,7 @@ import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
 // ======================================================
-// THE GHOST - 3D MODEL, MATERIALS, ANIMATION AND ROPE
+// THE GHOST - 3D MODEL, MATERIALS, ANIMATION AND IRON CHAIN
 //
 // A 20 year old boy who died in the hostel.  Built from code
 // (no model files are needed), with hand-painted textures:
@@ -14,8 +14,8 @@ import * as THREE from
 //   - messy black hair with a fringe over the forehead
 //   - torn maroon shirt, charcoal trousers, mud + blood
 //   - long dirty fingers (3 joints each) that twitch and grab
-//   - a thick twisted rope: a small verlet simulation so it
-//     really hangs, drags on the floor and pulls tight
+//   - a heavy rusty iron chain (rigid links + a small verlet simulation)
+//     so it really hangs, swings, drags on the floor and pulls tight
 //
 // If you ever want a real model: put a GLB in assets/models/
 // and load it in ghosts.js instead of calling createGhostModel().
@@ -345,32 +345,45 @@ function makeTextures() {
         }
     });
 
-    // ----- thick twisted rope -----
-    t.rope = cv(64, 128, (g, w, h) => {
-        g.fillStyle = "#5a4a30";
-        g.fillRect(0, 0, w, h);
-        // twisted strands: diagonal bands
-        for (let y = -w; y < h + w; y += 16) {
-            g.fillStyle = "rgba(150,126,84,0.9)";
-            g.beginPath();
-            g.moveTo(0, y + 12); g.lineTo(w, y - 4); g.lineTo(w, y + 6); g.lineTo(0, y + 22);
-            g.closePath(); g.fill();
-            g.fillStyle = "rgba(30,22,12,0.7)";
-            g.beginPath();
-            g.moveTo(0, y + 22); g.lineTo(w, y + 6); g.lineTo(w, y + 11); g.lineTo(0, y + 27);
-            g.closePath(); g.fill();
+    // ----- old iron chain: dark, pitted, rusty iron (albedo + roughness) -----
+    // x runs along the wire of a link, y round it.  Every blotch is drawn three times (x-W, x, x+W) so the picture tiles with no seam.
+    {
+        const W = 256, H = 128;
+        const shapes = [];
+        const add = (o) => shapes.push(o);
+        // soft mottling: lighter and darker patches of old metal
+        for (let i = 0; i < 110; i++) add({ k: "blob", x: rnd() * W, y: rnd() * H, rx: 6 + rnd() * 26, ry: 3 + rnd() * 10, c: rnd() < 0.55 ? [16, 14, 13] : [88, 82, 76], a: 0.07 + rnd() * 0.13, r: 0 });
+        // worn, brighter streaks where links rub on each other
+        for (let i = 0; i < 46; i++) add({ k: "line", x: rnd() * W, y: rnd() * H, l: 18 + rnd() * 80, c: [150, 142, 132], a: 0.10 + rnd() * 0.22, w: 0.6 + rnd() * 1.4, r: 1 });
+        // rust: clusters of orange-brown blotches (rough, matte)
+        for (let i = 0; i < 20; i++) {
+            const cx = rnd() * W, cy = rnd() * H, n = 8 + Math.floor(rnd() * 20), sp = 8 + rnd() * 16;
+            for (let j = 0; j < n; j++) add({ k: "blob", x: cx + (rnd() - 0.5) * sp * 2.2, y: cy + (rnd() - 0.5) * sp, rx: 2 + rnd() * 8, ry: 1.5 + rnd() * 5, c: rnd() < 0.7 ? [112 + rnd() * 34, 52 + rnd() * 22, 22 + rnd() * 10] : [74, 34, 16], a: 0.22 + rnd() * 0.4, r: 2 });
         }
-        // loose fibres + dirt + dried blood
-        for (let i = 0; i < 160; i++) {
-            g.strokeStyle = "rgba(190,170,120," + (0.2 + rnd() * 0.4) + ")";
-            g.lineWidth = 0.6;
-            const x = rnd() * w, y = rnd() * h;
-            g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 8, y + 3 + rnd() * 6); g.stroke();
-        }
-        noise(g, w, h, 700, 0.35, true);
-        for (let i = 0; i < 3; i++) blood(g, rnd() * w, rnd() * h, 12, 0.7);
-    });
-    t.rope.wrapS = t.rope.wrapT = THREE.RepeatWrapping;
+        // pitting
+        for (let i = 0; i < 520; i++) add({ k: "blob", x: rnd() * W, y: rnd() * H, rx: 0.5 + rnd() * 1.5, ry: 0.5 + rnd() * 1.5, c: [6, 5, 5], a: 0.45 + rnd() * 0.45, r: 3 });
+        // fine scratches across the wire
+        for (let i = 0; i < 60; i++) add({ k: "line", x: rnd() * W, y: rnd() * H, l: 3 + rnd() * 12, c: [120, 114, 106], a: 0.12 + rnd() * 0.2, w: 0.5, r: 1, ang: 0.9 + rnd() * 1.2 });
+        const paint = (g, rough) => {
+            for (const sh of shapes) {
+                for (const dx of [-W, 0, W]) {
+                    let col, a = sh.a;
+                    if (rough) {
+                        // 0 = mottling (neutral), 1 = worn metal (smoother), 2 = rust (rough), 3 = pits (rough)
+                        const v = sh.r === 1 ? 62 : sh.r === 2 ? 236 : sh.r === 3 ? 215 : 150;
+                        col = [v, v, v]; if (sh.r === 0) a *= 0.4;
+                    } else col = sh.c;
+                    g.fillStyle = g.strokeStyle = "rgba(" + (col[0] | 0) + "," + (col[1] | 0) + "," + (col[2] | 0) + "," + a + ")";
+                    if (sh.k === "blob") { g.beginPath(); g.ellipse(sh.x + dx, sh.y, sh.rx, sh.ry, 0, 0, TAU); g.fill(); }
+                    else { g.lineWidth = sh.w; const an = sh.ang || 0; g.beginPath(); g.moveTo(sh.x + dx, sh.y); g.lineTo(sh.x + dx + Math.cos(an) * sh.l, sh.y + Math.sin(an) * sh.l); g.stroke(); }
+                }
+            }
+        };
+        t.iron = cv(W, H, (g) => { g.fillStyle = "#34302d"; g.fillRect(0, 0, W, H); paint(g, false); });
+        t.ironRough = cv(W, H, (g) => { g.fillStyle = "rgb(150,150,150)"; g.fillRect(0, 0, W, H); paint(g, true); }, false);
+        t.iron.wrapS = t.iron.wrapT = THREE.RepeatWrapping;
+        t.ironRough.wrapS = t.ironRough.wrapT = THREE.RepeatWrapping;
+    }
 
     TEX = t;
 
@@ -405,7 +418,7 @@ function makeMaterials() {
         mouth: new THREE.MeshBasicMaterial({ color: 0x0a0203 }),
         teeth: std({ color: 0xb4a883, roughness: 0.6, emissive: 0x1a1608, emissiveIntensity: 0.6 }),
         teethBad: std({ color: 0x6d5f3c, roughness: 0.7, emissive: 0x100c04, emissiveIntensity: 0.5 }),
-        rope: std({ map: t.rope, color: 0x8a7c68, roughness: 1, bumpMap: t.rope, bumpScale: 1.6, emissive: 0x100a04, emissiveIntensity: 0.2 }),
+        chain: std({ map: t.iron, roughnessMap: t.ironRough, bumpMap: t.iron, bumpScale: 1.5, color: 0xcfc8c0, metalness: 0.72, roughness: 1, emissive: 0x120b08, emissiveIntensity: 0.4 }),
         shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })
     };
 
@@ -734,15 +747,93 @@ function buildHand(M, side) {
 }
 
 // ------------------------------------------------------
-// ROPE  (verlet chain drawn with one InstancedMesh)
+// IRON CHAIN  (replaces the old rope)
+//   - every link is a real rigid stadium-shaped (rounded rectangle) iron ring, drawn as an InstancedMesh instance
+//   - a small verlet simulation (CHAIN_NODES points, 2 links per segment) gives the movement: it hangs, swings with
+//     the walking arm, drags and piles up on the floor, pulls tight when tied to your neck
+//   - the links are laid out along the simulated line at a FIXED pitch (arc length), so a link is never stretched
+//     or squashed, and neighbouring links alternate flat / edge-on like a real chain
+//   - 2 draw calls for the whole ghost (the free chain + the wrap round his fist), ~11k triangles
 // ------------------------------------------------------
-export class Rope {
+const LINK_L = 0.070;                 // outer length of a link (m)
+const LINK_W = 0.042;                 // outer width
+const LINK_R = 0.006;                 // wire radius (12 mm iron bar: a heavy chain)
+const LINK_PITCH = LINK_L - 4 * LINK_R;   // inner length: how far apart interlocked links sit (0.046)
+const CHAIN_NODES = 25;               // simulation points
+const CHAIN_SEG = LINK_PITCH * 2;     // 2 links per segment
+const CHAIN_LINKS = (CHAIN_NODES - 1) * 2;   // 48 links = 2.2 m of chain
+
+// where the chain is wound round the fist (hand bone frame, see Chain constructor)
+const GRIP_Y = 0.075, GRIP_Z = 0.037, GRIP_R = 0.07, GRIP_X0 = -0.01, GRIP_X1 = 0.04;
+
+let LINK_GEO = null;
+
+// one link: a closed "stadium" (two straight bars + two half circles) swept with a round wire.  Long axis = Y.
+function linkGeometry() {
+
+    if (LINK_GEO) return LINK_GEO;
+
+    const Rc = (LINK_W - 2 * LINK_R) / 2;               // radius of the two end arcs (centre line)
+    const hs = (LINK_L - 2 * LINK_R) / 2 - Rc;          // half length of the straight bars
+    const per = 4 * hs + TAU * Rc;
+
+    class Stadium extends THREE.Curve {
+        getPoint(u, target) {
+            const t = (target || new THREE.Vector3());
+            let s = ((u % 1) + 1) % 1 * per;
+            // right bar (going up), top arc, left bar (going down), bottom arc
+            if (s < 2 * hs) return t.set(Rc, -hs + s, 0);
+            s -= 2 * hs;
+            if (s < Math.PI * Rc) { const a = s / Rc; return t.set(Rc * Math.cos(a), hs + Rc * Math.sin(a), 0); }
+            s -= Math.PI * Rc;
+            if (s < 2 * hs) return t.set(-Rc, hs - s, 0);
+            s -= 2 * hs;
+            const a = s / Rc;
+            return t.set(-Rc * Math.cos(a), -hs - Rc * Math.sin(a), 0);
+        }
+    }
+
+    const g = new THREE.TubeGeometry(new Stadium(), 22, LINK_R, 6, true);
+
+    // hand-forged look: the bar is not perfectly round or smooth (tiny, deterministic bumps)
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const n = Math.sin(x * 310 + y * 170) * Math.sin(y * 260 - z * 400) + 0.6 * Math.sin(z * 520 + x * 90);
+        const k = 1 + n * 0.035;
+        const cx = x, cy = y;     // push the surface in/out along the vertex normal direction
+        pos.setXYZ(i, cx + g.attributes.normal.getX(i) * LINK_R * 0.06 * n, cy + g.attributes.normal.getY(i) * LINK_R * 0.06 * n, z + g.attributes.normal.getZ(i) * LINK_R * 0.06 * n);
+        void k;
+    }
+    pos.needsUpdate = true;
+    g.computeVertexNormals();
+
+    LINK_GEO = g;
+
+    return g;
+}
+
+// per-link tint: some links are blacker, some rustier (instanceColor multiplies the material colour)
+const _tint = new THREE.Color();
+function tintLinks(mesh, seedOff) {
+    for (let i = 0; i < mesh.count; i++) {
+        const r = Math.abs(Math.sin((i + seedOff) * 12.9898) * 43758.5453) % 1;
+        const rust = r > 0.72 ? (r - 0.72) / 0.28 : 0;
+        const v = 0.62 + (Math.abs(Math.sin((i + seedOff) * 78.233) * 9631.7) % 1) * 0.38;
+        _tint.setRGB(v * (1 + rust * 0.45), v * (1 + rust * 0.05), v * (1 - rust * 0.25));
+        mesh.setColorAt(i, _tint);
+    }
+    mesh.instanceColor.needsUpdate = true;
+}
+
+export class Chain {
 
     constructor(scene, mats) {
 
-        this.N = 20;
-        this.seg = 0.1;
-        this.radius = 0.021;
+        this.N = CHAIN_NODES;
+        this.seg = CHAIN_SEG;
+        this.pitch = LINK_PITCH;
+        this.links = CHAIN_LINKS;
 
         this.p = [];
         this.o = [];
@@ -752,34 +843,67 @@ export class Rope {
             this.o.push(new THREE.Vector3(0, 1, i * -this.seg));
         }
 
-        const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, false);
+        this.cum = new Float32Array(this.N);
+        this.tn = [];
+        this.dir = [];
+        for (let i = 0; i < this.N; i++) { this.tn.push(new THREE.Vector3()); this.dir.push(new THREE.Vector3()); }
 
-        this.mesh = new THREE.InstancedMesh(geo, mats.rope, this.N - 1);
+        const geo = linkGeometry();
 
+        this.mesh = new THREE.InstancedMesh(geo, mats.chain, this.links);
         this.mesh.frustumCulled = false;
-
+        this.mesh.name = "ghostChain";
+        tintLinks(this.mesh, 0);
         scene.add(this.mesh);
 
-        // a few coils round the hand
+        // ---- the grip: chain wound twice round the closed fist (lives on the hand bone) ----
+        // Hand bone frame (measured on the GLB): the fingers curl round an axis running ACROSS the hand (X);
+        // the closed fist (measured on the skinned mesh) is centred at about y = 0.075, z = 0.037 and is about 0.11 x 0.105 m in section.
+        // The chain is wound round that, two turns from the thumb side to the little-finger side, and the free chain
+        // leaves from the lowest point on the little-finger side (that point is the chain's anchor, this.gripAnchor).
         this.coil = new THREE.Group();
-
-        for (let i = 0; i < 3; i++) {
-            const c = new THREE.Mesh(
-                new THREE.TorusGeometry(0.052 - i * 0.004, this.radius * 0.9, 6, 16), mats.rope
-            );
-            c.position.set(0, -i * 0.03, 0);
-            c.rotation.set(Math.PI / 2 + (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3, 0);
-            this.coil.add(c);
+        const TURNS = 2, WRAP = Math.round(TURNS * (TAU * GRIP_R) / LINK_PITCH);
+        const wrap = new THREE.InstancedMesh(geo, mats.chain, WRAP);
+        wrap.frustumCulled = false;
+        wrap.name = "ghostChainGrip";
+        const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
+        const T = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), yAx = new THREE.Vector3(0, 1, 0);
+        const P0 = new THREE.Vector3(), P1 = new THREE.Vector3();
+        const at = (phi, out) => out.set(GRIP_X0 + (GRIP_X1 - GRIP_X0) * (phi + TURNS * TAU) / (TURNS * TAU), GRIP_Y + GRIP_R * Math.cos(phi), GRIP_Z + GRIP_R * Math.sin(phi));
+        for (let k = 0; k < WRAP; k++) {
+            const phi = -TURNS * TAU + (k + 1) / WRAP * TURNS * TAU;          // the last link ends exactly at phi = 0 (the lowest point)
+            at(phi, P);
+            // every second link sits edge-on on top of the flat ones, so it is pushed outward (nothing sinks into the hand)
+            if (k % 2) { P.y += Math.cos(phi) * 0.015; P.z += Math.sin(phi) * 0.015; }
+            at(phi - 0.02, P0); at(phi + 0.02, P1);
+            T.subVectors(P1, P0).normalize();
+            q.setFromUnitVectors(down, T);
+            q2.setFromAxisAngle(yAx, (k % 2) * Math.PI / 2);
+            q.multiply(q2);
+            m.compose(P, q, S);
+            wrap.setMatrixAt(k, m);
         }
+        tintLinks(wrap, 91);
+        wrap.instanceMatrix.needsUpdate = true;
+        this.coil.add(wrap);
+        this.wrap = wrap;
+        // the free chain starts half a link below the last wound link
+        this.gripAnchor = at(0, new THREE.Vector3()).add(new THREE.Vector3(0, LINK_PITCH * 0.5, 0));
 
         this.floorY = 0;
+        this.floorClear = 0.018;
         this._m = new THREE.Matrix4();
         this._q = new THREE.Quaternion();
-        this._up = new THREE.Vector3(0, 1, 0);
-        this._d = new THREE.Vector3();
-        this._s = new THREE.Vector3();
+        this._q2 = new THREE.Quaternion();
+        this._down = new THREE.Vector3(0, -1, 0);
+        this._y = new THREE.Vector3(0, 1, 0);
+        this._t = new THREE.Vector3();
         this._c = new THREE.Vector3();
+        this._s = new THREE.Vector3(1, 1, 1);
+        this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
         this.visible = true;
+        this.stretch = 1;          // (diagnostic) longest node distance / rest length, last frame
+        this.lastHit = 0;          // (for sound) how hard the chain last landed on the floor
     }
 
     setVisible(v) {
@@ -788,37 +912,56 @@ export class Rope {
         this.coil.visible = v;
     }
 
-    // put the whole rope hanging from `anchor` (used when the ghost appears)
+    // put the whole chain hanging from `anchor` (used when the ghost appears): straight down to the floor,
+    // the rest lying on the floor behind him (never all piled on one point)
     reset(anchor) {
+
+        const fy = this.floorY + this.floorClear;
+        let y = anchor.y, x = anchor.x, z = anchor.z, down = true;
+        const ax = 0.6, az = 0.8;
+
         for (let i = 0; i < this.N; i++) {
-            this.p[i].set(anchor.x, anchor.y - i * this.seg * 0.9, anchor.z);
+
+            if (i > 0) {
+                if (down && y - this.seg > fy) y -= this.seg;
+                else { down = false; x += ax * this.seg; z += az * this.seg; y = fy; }
+            }
+
+            this.p[i].set(x, y, z);
             this.o[i].copy(this.p[i]);
         }
+
+        this.lastHit = 0;
     }
 
     // anchor = hand (world), end = optional point the end is tied to
-    // body = {x, z, r, h0, h1}: a capsule the rope must not enter
+    // body = {x, z, r, h0, h1}: a capsule the chain must not enter
     update(dt, anchor, end, body, floorY, taut) {
 
         if (!this.visible) return;
 
         dt = Math.min(dt, 0.04);
 
+        if (dt <= 0) return;
+
         this.floorY = floorY;
+        this.tied = !!end;
 
-        const N = this.N;
-        const P = this.p, O = this.o;
+        const N = this.N, P = this.p, O = this.o, fy = floorY + this.floorClear;
 
-        // integrate
+        // ---- integrate: iron is heavy, so little air drag and a lot of floor friction ----
         const g = -9.8 * dt * dt;
+        const damp = Math.pow(0.9, dt * 60 * 0.18);     // ~0.981 per 60 Hz frame, frame-rate independent
+
+        let hit = 0;
 
         for (let i = 1; i < N; i++) {
 
             const p = P[i], o = O[i];
 
-            const vx = (p.x - o.x) * 0.985;
-            const vy = (p.y - o.y) * 0.985;
-            const vz = (p.z - o.z) * 0.985;
+            const vx = (p.x - o.x) * damp;
+            const vy = (p.y - o.y) * damp;
+            const vz = (p.z - o.z) * damp;
 
             o.copy(p);
 
@@ -826,39 +969,49 @@ export class Rope {
             p.y += vy + g;
             p.z += vz;
 
-            // the floor: rope lies on it and drags
-            if (p.y < floorY + 0.022) {
-                p.y = floorY + 0.022;
-                o.x = lerp(o.x, p.x, 0.4);
-                o.z = lerp(o.z, p.z, 0.4);
+            if (p.y < fy) {
+                if (vy < -0.012) hit = Math.max(hit, -vy / dt);     // m/s the link landed with
+                p.y = fy;
+                o.x = lerp(o.x, p.x, 0.5);         // friction: it drags rather than slides
+                o.z = lerp(o.z, p.z, 0.5);
+                o.y = p.y;
             }
         }
 
-        // constraints
-        const len = taut ? this.seg * 1.0 : this.seg;
+        if (hit > 0) this.lastHit = Math.max(hit, this.lastHit * 0.9); else this.lastHit *= 0.9;
 
-        for (let it = 0; it < 7; it++) {
+        // ---- constraints: fixed segment length (links never stretch), hand pins the start ----
+        const len = this.seg;
+        const ITER = end ? 40 : 8;          // two fixed ends need many more sweeps to stay taut and not stretch
+
+        // one length constraint between node i and i+1 (the hand end is pinned; so is the far end if it is tied)
+        const link = (i) => {
+
+            const a = P[i], b = P[i + 1];
+
+            const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+
+            const diff = (d - len) / d;
+
+            const wa = i === 0 ? 0 : 0.5;
+            const wb = (i + 1 === N - 1 && end) ? 0 : (i === 0 ? 1 : 0.5);
+
+            a.x += dx * diff * wa; a.y += dy * diff * wa; a.z += dz * diff * wa;
+            b.x -= dx * diff * wb; b.y -= dy * diff * wb; b.z -= dz * diff * wb;
+        };
+
+        for (let it = 0; it < ITER; it++) {
 
             P[0].copy(anchor);
 
             if (end) P[N - 1].copy(end);
 
-            for (let i = 0; i < N - 1; i++) {
-
-                const a = P[i], b = P[i + 1];
-
-                const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-
-                const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
-
-                const diff = (d - len) / d;
-
-                const wa = i === 0 ? 0 : 0.5;
-                const wb = (i + 1 === N - 1 && end) ? 0 : (i === 0 ? 1 : 0.5);
-
-                a.x += dx * diff * wa; a.y += dy * diff * wa; a.z += dz * diff * wa;
-                b.x -= dx * diff * wb; b.y -= dy * diff * wb; b.z -= dz * diff * wb;
-            }
+            // sweep down the chain and back up again: a fast-moving hand is felt along the whole length at once
+            // (a single direction leaves the links nearest the hand stretched)
+            for (let i = 0; i < N - 1; i++) link(i);
+            for (let i = N - 2; i >= 0; i--) link(i);
 
             // keep out of the ghost's body (a vertical capsule)
             if (body) {
@@ -875,31 +1028,114 @@ export class Rope {
                 }
             }
 
+            for (let i = 1; i < N; i++) if (P[i].y < fy) P[i].y = fy;
+        }
+
+        // follow-the-leader: iron does not stretch.  Walking out from the hand, every node is put exactly one segment
+        // from its parent (on the floor the node slides along it).  The same shift is added to the node's previous
+        // position, so the correction never turns into speed.  (Skipped while the far end is tied to something: then the
+        // solver above has to find the sag between two fixed points.)
+        if (!end) {
             for (let i = 1; i < N; i++) {
-                if (P[i].y < floorY + 0.022) P[i].y = floorY + 0.022;
+                const a = P[i - 1], b = P[i], o = O[i];
+                let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+                const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+                if (Math.abs(d - len) < 1e-5) continue;
+                const k = len / d;
+                let nx = a.x + dx * k, ny = a.y + dy * k, nz = a.z + dz * k;
+                if (ny < fy) {
+                    ny = fy;
+                    const v = Math.max(len * len - (fy - a.y) * (fy - a.y), 0);
+                    const h = Math.hypot(dx, dz) || 1e-6, kh = Math.sqrt(v) / h;
+                    nx = a.x + dx * kh; nz = a.z + dz * kh;
+                }
+                o.x += nx - b.x; o.y += ny - b.y; o.z += nz - b.z;
+                b.x = nx; b.y = ny; b.z = nz;
             }
         }
 
-        // draw
+        // a whisper of bending stiffness (iron links do not fold sharply on the spot): pull each node a little toward
+        // the middle of its neighbours, once, after the length constraints
+        for (let i = 1; i < N - 1; i++) {
+            if (end && i === N - 2) continue;
+            const a = P[i - 1], b = P[i + 1], p = P[i];
+            p.x += ((a.x + b.x) * 0.5 - p.x) * 0.02;
+            p.y += ((a.y + b.y) * 0.5 - p.y) * 0.02;
+            p.z += ((a.z + b.z) * 0.5 - p.z) * 0.02;
+            if (p.y < fy) p.y = fy;
+        }
+
+        this.draw();
+    }
+
+    // lay the rigid links along the simulated line at a fixed pitch
+    draw() {
+
+        const N = this.N, P = this.p, cum = this.cum, dir = this.dir, tn = this.tn;
+
+        let maxS = 1;
+
+        cum[0] = 0;
+
         for (let i = 0; i < N - 1; i++) {
 
-            const a = P[i], b = P[i + 1];
+            const d = dir[i].subVectors(P[i + 1], P[i]);
 
-            this._d.subVectors(b, a);
+            const l = d.length() || 1e-6;
 
-            const l = this._d.length() || 1e-4;
+            maxS = Math.max(maxS, l / this.seg);
 
-            this._d.multiplyScalar(1 / l);
+            cum[i + 1] = cum[i] + l;
 
-            this._q.setFromUnitVectors(this._up, this._d);
+            d.multiplyScalar(1 / l);
+        }
 
-            this._c.addVectors(a, b).multiplyScalar(0.5);
+        dir[N - 1].copy(dir[N - 2]);
 
-            this._s.set(this.radius, l * 1.08, this.radius);
+        this.stretch = maxS;
 
-            this._m.compose(this._c, this._q, this._s);
+        // smoothed tangent at each node (so the bend is spread over neighbouring links)
+        tn[0].copy(dir[0]);
 
-            this.mesh.setMatrixAt(i, this._m);
+        for (let i = 1; i < N - 1; i++) tn[i].addVectors(dir[i - 1], dir[i]).normalize();
+
+        tn[N - 1].copy(dir[N - 2]);
+
+        const m = this._m, q = this._q, q2 = this._q2, t = this._t, c = this._c, s = this._s;
+
+        let seg = 0;
+
+        const total = cum[N - 1];
+
+        // if the line is (a little) longer than the chain, because the far end is tied down, the links are spread over it
+        // so the last link still reaches the neck (never more than 8%: links must stay in contact)
+        const pitch = this.tied ? clamp(total / this.links, this.pitch, this.pitch * 1.08) : this.pitch;
+
+        for (let k = 0; k < this.links; k++) {
+
+            const sArc = (k + 0.5) * pitch;
+
+            if (sArc > total + pitch * 0.5) { this.mesh.setMatrixAt(k, this._zero); continue; }
+
+            while (seg < N - 2 && cum[seg + 1] < sArc) seg++;
+
+            const span = (cum[seg + 1] - cum[seg]) || 1e-6;
+
+            const u = clamp((sArc - cum[seg]) / span, 0, 1);
+
+            c.lerpVectors(P[seg], P[seg + 1], u);
+
+            t.lerpVectors(tn[seg], tn[seg + 1], u).normalize();
+
+            q.setFromUnitVectors(this._down, t);
+
+            q2.setFromAxisAngle(this._y, (k % 2) * Math.PI / 2);
+
+            q.multiply(q2);
+
+            m.compose(c, q, s);
+
+            this.mesh.setMatrixAt(k, m);
         }
 
         this.mesh.instanceMatrix.needsUpdate = true;
@@ -907,8 +1143,53 @@ export class Rope {
 
     dispose(scene) {
         scene.remove(this.mesh);
-        this.mesh.geometry.dispose();
+        // (the link geometry and the materials are shared by every chain: they stay)
     }
+}
+
+// a closed loop of chain links lying in the local XY plane (the iron loop round your neck in the ghost's scenes)
+export function buildChainLoop(mats, radius) {
+
+    const n = Math.round((TAU * radius) / LINK_PITCH);
+
+    const mesh = new THREE.InstancedMesh(linkGeometry(), mats.chain, n);
+
+    mesh.frustumCulled = false;
+
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), P = new THREE.Vector3(), T = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
+
+    const yAx = new THREE.Vector3(0, 1, 0), z = new THREE.Vector3(0, 0, 1);
+
+    for (let k = 0; k < n; k++) {
+
+        const a = (k / n) * TAU;
+
+        P.set(Math.cos(a) * radius, Math.sin(a) * radius, 0);
+
+        T.set(-Math.sin(a), Math.cos(a), 0);
+
+        q.setFromUnitVectors(yAx, T);
+
+        q2.setFromAxisAngle(yAx, (k % 2) * Math.PI / 2);
+
+        q.multiply(q2);
+
+        m.compose(P, q, S);
+
+        mesh.setMatrixAt(k, m);
+    }
+
+    tintLinks(mesh, 37);
+
+    mesh.instanceMatrix.needsUpdate = true;
+
+    const grp = new THREE.Group();
+
+    grp.add(mesh);
+
+    void z;
+
+    return grp;
 }
 
 // ======================================================
@@ -1297,8 +1578,8 @@ export function createGhostModel(scene, opts) {
         legs.push({ hip, knee, ankle, side: s });
     }
 
-    // ---------- the rope ----------
-    const rope = new Rope(scene, M);
+    // ---------- the iron chain ----------
+    const rope = new Chain(scene, M);          // (the name "rope" is kept inside this file so the rest of the rig is untouched)
 
     arms[1].wrist.add(rope.coil);
 
@@ -1339,13 +1620,13 @@ export function createGhostModel(scene, opts) {
 
     const model = {
 
-        root, body, rope, head, headPivot, arms, legs, pelvis, chest, strips, M,
+        root, body, rope, chain: rope, head, headPivot, arms, legs, pelvis, chest, strips, M,
 
         floorY: 0,
 
         onStep: null,
 
-        // world position of the right hand's grip (where the rope hangs from)
+        // world position of the hand's grip (where the chain hangs from)
         handPos(out) {
             const w = arms[1].wrist;
             w.updateWorldMatrix(true, false);
@@ -1602,7 +1883,10 @@ export function createGhostModel(scene, opts) {
             head.userData.cavity.scale.y = 0.012 + A.open * 0.026;
             head.userData.cavity.position.y = -0.0675 - A.open * 0.012;
 
-            // ---------- rope ----------
+            // ---------- chain ----------
+            // the real (GLB) hand must already be in this frame's pose, or the chain would trail one frame behind it
+            if (model.syncBones) model.syncBones();
+
             root.updateMatrixWorld(true);
 
             model.handPos(handWorld);
@@ -1650,7 +1934,7 @@ export function createGhostModel(scene, opts) {
     const baseHandPos = model.handPos;
     let glb = null;
 
-    // Ramu has no rope and no scary parts
+    // Ramu has no chain and no scary parts
     if (opts.ramu) {
         model.setVisible = (v) => { root.visible = v; };
         rope.setVisible(false);
@@ -1864,7 +2148,7 @@ export function createGhostModel(scene, opts) {
 
         if (opts.ramu) styleRamu(g, bones);
 
-        // hide the old procedural body (but keep the rope coil in the hand)
+        // hide the old procedural body (but keep the chain grip in the hand)
         body.traverse((o) => { if (o.isMesh && !underNode(o, rope.coil)) o.visible = false; });
 
         // rest data
@@ -1902,14 +2186,15 @@ export function createGhostModel(scene, opts) {
             f.arm.hand.userData.curl = (c, jitter, t) => { f.c = c; f.j = jitter; f.t = t; orig(c, jitter, t); };
         }
 
-        // the rope coil now sits in the GLB hand
+        // the chain's grip (wrapped round the fist) now sits in the GLB hand
         const handL = bones["LeftHand_017"];
         if (!opts.ramu) {
             handL.add(rope.coil);
-            rope.coil.position.set(0, 0.1, 0.0);
+            rope.coil.position.set(0, 0, 0);
             rope.coil.rotation.set(0, 0, 0);
         }
-        const handLocal = new THREE.Vector3(0, 0.11, 0);
+        // the chain hangs from where it leaves the fist (the old rope hung from (0, 0.11, 0), inside the hand)
+        const handLocal = opts.ramu ? new THREE.Vector3(0, 0.11, 0) : rope.gripAnchor.clone();
         model.handPos = (out) => { handL.updateWorldMatrix(true, false); out.copy(handLocal); return handL.localToWorld(out); };
 
         const mouthMeshes = [];
@@ -1981,12 +2266,12 @@ export function createGhostModel(scene, opts) {
         return { sync };
     }
 
+    // (the bones are synced INSIDE baseUpdate, just before the chain reads the hand: see model.syncBones)
+    model.syncBones = () => { if (glb) glb.sync(); };
+
     model.update = function (dt, p, ropeEnd, taut) {
         baseUpdate.call(model, dt, p, ropeEnd, taut);
-        if (glb) {
-            glb.sync();
-            root.updateMatrixWorld(true);
-        }
+        if (glb) root.updateMatrixWorld(true);
     };
 
     return model;

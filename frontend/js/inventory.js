@@ -664,7 +664,9 @@ const tools = [...this.items].filter((id) => !this.readable(id) && !this.spent(i
         this.mode = null;
     }
 
-    onKey(e) {
+onKey(e) {
+
+        if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName || "")) return;   // (v29) typing in the hint box
 
         const playing = document.body.classList.contains("playing");
 

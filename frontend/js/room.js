@@ -1,5 +1,5 @@
 // =========================================
-// ROOM SYSTEM
+// ROOM SYSTEM   (v55: the wings moved away from the middle: south rooms z 10 .. 20, north rooms z -20 .. -10)
 // =========================================
 
 export class RoomSystem {
@@ -17,8 +17,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: -14.5,
                 maxX: -7.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -26,8 +26,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: -6.5,
                 maxX: -0.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -35,8 +35,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: 0.5,
                 maxX: 6.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -44,8 +44,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: 7.5,
                 maxX: 14.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
 
@@ -54,8 +54,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: -14.5,
                 maxX: -7.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -63,8 +63,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: -6.5,
                 maxX: -0.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -72,8 +72,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: 0.5,
                 maxX: 6.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -81,8 +81,8 @@ export class RoomSystem {
                 floor: 1,
                 minX: 7.5,
                 maxX: 14.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
 
@@ -95,8 +95,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: -14.5,
                 maxX: -7.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -104,8 +104,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: -6.5,
                 maxX: -0.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -113,8 +113,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: 0.5,
                 maxX: 6.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -122,8 +122,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: 7.5,
                 maxX: 14.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
 
@@ -132,8 +132,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: -14.5,
                 maxX: -7.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -141,8 +141,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: -6.5,
                 maxX: -0.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -150,8 +150,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: 0.5,
                 maxX: 6.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -159,8 +159,8 @@ export class RoomSystem {
                 floor: 2,
                 minX: 7.5,
                 maxX: 14.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
 
@@ -173,8 +173,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: -14.5,
                 maxX: -7.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -182,8 +182,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: -6.5,
                 maxX: -0.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -191,8 +191,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: 0.5,
                 maxX: 6.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
             {
@@ -200,8 +200,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: 7.5,
                 maxX: 14.5,
-                minZ: -14.5,
-                maxZ: -4.5
+                minZ: -20.0,
+                maxZ: -10.0
             },
 
 
@@ -210,8 +210,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: -14.5,
                 maxX: -7.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -219,8 +219,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: -6.5,
                 maxX: -0.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -228,8 +228,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: 0.5,
                 maxX: 6.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             },
 
             {
@@ -237,8 +237,8 @@ export class RoomSystem {
                 floor: 3,
                 minX: 7.5,
                 maxX: 14.5,
-                minZ: 4.5,
-                maxZ: 14.5
+                minZ: 10.0,
+                maxZ: 20.0
             }
 
         ];

@@ -35,9 +35,9 @@ function mats() {
             color: 0x120c08, roughness: 1
         }),
 
-        flame: new THREE.MeshBasicMaterial({ color: 0xff9a2a }),
+        flame: new THREE.MeshBasicMaterial({ color: 0xaab6c4 }),
 
-        core: new THREE.MeshBasicMaterial({ color: 0xffe27a }),
+        core: new THREE.MeshBasicMaterial({ color: 0xc4ccd8 }),
 
         bone: new THREE.MeshStandardMaterial({
             color: 0xcfc8b0, roughness: 0.7
@@ -67,7 +67,7 @@ function torch(R, x, y, z, lean, zone) {
     R.box(m.dark, 0.02, 0.5, 0.02, x + inward * 0.02, y + 1.3, z + 0.45);
 
     // the tube itself
-    const mat = new THREE.MeshBasicMaterial({ color: 0xcfe0ff });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xc8d2de });
 
     const tube = R._m(
         U.box, mat, 0.07, 0.05, 0.95,
@@ -79,10 +79,10 @@ function torch(R, x, y, z, lean, zone) {
         mat,
         dead: false,
         phase: Math.random() * 100,
-        base: new THREE.Color(0xcfe0ff),
+        base: new THREE.Color(0xc8d2de),
         zone,
         lvl: 1,
-        lightColor: 0xdfe8ff,
+        lightColor: 0xa4b4c8,
         power: 0.9,
         tube: true
     };
@@ -274,4 +274,4 @@ export function decorateStairs(scene, collisionSystem, interaction) {
     }
 
     R.finish();
-}
+}

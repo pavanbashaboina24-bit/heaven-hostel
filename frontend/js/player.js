@@ -1,6 +1,8 @@
 import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
+import { BUILDING_Z0, BUILDING_Z1, inVoid } from "./layout.js";
+
 
 // ======================================================
 // FEEL SETTINGS  (change these to tune the game)
@@ -405,12 +407,16 @@ export class Player {
 
                 const fw = this.keys.forward, bk = this.keys.back;
 
+                // (v31) YOU decide the direction at any moment: the way you actually walk / look decides
+                // up or down (the move is measured along the curve of the stairs).  Only when you walk
+                // straight at the pole or the rail (no clear direction) the last direction is kept.
                 let dir;
 
-                if (bk && !fw) dir = -this._spDir;
-                else if (fw && !bk) dir = this._spDir;
-                else if (Math.abs(along) > len * 0.35) dir = along > 0 ? 1 : -1;
+                if (Math.abs(along) > len * 0.2) dir = along > 0 ? 1 : -1;
+                else if (bk && !fw) dir = -this._spDir;
                 else dir = this._spDir;
+
+                this._spDir = dir;
 
                 const mid = (sp.r0 + sp.r1) / 2 + 0.05;
 
@@ -667,7 +673,12 @@ export class Player {
 
         // the upper floors and the terrace end at the outer walls:
         // step over the edge and you fall (down to the yard)
-        if (h > 0 && (x < -15.3 || x > 15.3 || z < -15.3 || z > 15.3)) {
+        if (h > 0 && (x < -15.3 || x > 15.3 || z < BUILDING_Z0 - 0.3 || z > BUILDING_Z1 + 0.3)) {
+            return false;
+        }
+
+        // (v54) the open garden in the middle of the building: no floor above it
+        if (h > 0 && inVoid(x, z, 0)) {
             return false;
         }
 

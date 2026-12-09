@@ -24,10 +24,10 @@ export const STONE_POS = { x: 29.4, z: 4.6 };
 
 // ids must match MAIN_KEY_SPOTS in locks.js
 export const YARD_SPOTS = [
-    { id: "kitchen", label: "the kitchen cupboard", x: 12.2, y: 0.6, z: 22.0, sx: 1.9, sy: 1.2, sz: 1.4,
+    { id: "kitchen", label: "the kitchen cupboard", x: 18.7, y: 0.6, z: 22.0,      /* (v54) the kitchen moved 6.5 m east */ sx: 1.9, sy: 1.2, sz: 1.4,
       none: "Cracked plates, dust and a dead cockroach. Nothing else.",
       found: "Behind a stack of cracked plates: a heavy iron key." },
-    { id: "well",    label: "the old well",   x: -10.0, y: 0.9, z: -19.3, sx: 1.6, sy: 1.4, sz: 1.0,
+    { id: "well",    label: "the old well",   x: -10.0, y: 0.9, z: -19.3 - 5.5, sx: 1.6, sy: 1.4, sz: 1.0,
       none: "Cold air and dark water. Nothing but your own breathing comes back.",
       found: "Tied under the rim of the bucket, on a wet string, hangs a heavy iron key." },
     { id: "grave",   label: "the grave mound", x: -19.5, y: 0.35, z: 2.6, sx: 1.4, sy: 0.7, sz: 1.8,
@@ -232,11 +232,11 @@ export function buildYardPuzzle(scene, interaction) {
     // ---- (v23) small things you can pick up in the kitchen ----
     const kitchenItems = [
         { id: "k_matches", name: "Box of matches", icon: "\uD83D\uDD25", say: "A damp box of matches. Two of them still look dry.",
-          geo: new THREE.BoxGeometry(0.1, 0.03, 0.06), mat: new THREE.MeshStandardMaterial({ color: 0xb89a4a, roughness: 1 }), x: 14.6, y: 0.93, z: 19.6 },
+          geo: new THREE.BoxGeometry(0.1, 0.03, 0.06), mat: new THREE.MeshStandardMaterial({ color: 0xb89a4a, roughness: 1 }), x: 21.1, y: 0.93, z: 19.6 },
         { id: "k_knife", name: "Rusty kitchen knife", icon: "\uD83D\uDD2A", say: "A rusty kitchen knife. Not much use against what lives here.",
-          geo: new THREE.BoxGeometry(0.3, 0.015, 0.05), mat: new THREE.MeshStandardMaterial({ color: 0x6a4a3a, roughness: 0.9, metalness: 0.3 }), x: 16.8, y: 0.93, z: 22.0 },
+          geo: new THREE.BoxGeometry(0.3, 0.015, 0.05), mat: new THREE.MeshStandardMaterial({ color: 0x6a4a3a, roughness: 0.9, metalness: 0.3 }), x: 23.3, y: 0.93, z: 22.0 },
         { id: "k_cup", name: "Tin cup", icon: "\uD83E\uDD64", say: "A dented tin cup with a name scratched into it: RAMU.",
-          geo: new THREE.CylinderGeometry(0.06, 0.05, 0.1, 10), mat: new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: 0.6, metalness: 0.5 }), x: 15.5, y: 0.97, z: 20.2 }
+          geo: new THREE.CylinderGeometry(0.06, 0.05, 0.1, 10), mat: new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: 0.6, metalness: 0.5 }), x: 22.0, y: 0.97, z: 20.2 }
     ];
     for (const it of kitchenItems) {
         // (v24) things in the kitchen are only picked up for fun: they never go into the bag

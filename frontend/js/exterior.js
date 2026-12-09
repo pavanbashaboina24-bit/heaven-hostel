@@ -1,10 +1,12 @@
 import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
+import { DZ, VOID, inVoid } from "./layout.js";
+
 import {
     RB, M, U, anim, mulberry32, canvasTexture, once, blob, crack,
     bloodDrips, plateTex, textTex, newBuilder, bulb, applyBoxUV,
-registerDoor, mergeMeshes, placeSpider, placeWeb, getPlayer, frameHooks, hideSpot, getDoorMaterial
+registerDoor, mergeMeshes, placeSpider, placeWeb, getPlayer, frameHooks, hideSpot, getLegacyDoorMaterial, zoneOf
 } from "./haunted.js";
 
 import { events } from "./events.js";
@@ -15,6 +17,7 @@ import { locks } from "./locks.js";
 import { buildHorror } from "./horror.js";
 import { buildBoy } from "./swing.js";
 import { addGraveEntrance, ENTRANCE } from "./mystery.js";
+import { createGateOpening } from "./gateopen.js";
 // ======================================================
 // THE OUTSIDE OF HAVEN HOSTEL
 //
@@ -36,116 +39,283 @@ const UP = new THREE.Vector3(0, 1, 0);
 // TEXTURES
 // ======================================================
 
+// ======================================================
+// (v32) EXTERIOR PALETTE  -  an aged Indian hostel at night
+//
+//   plaster (walls)        #B6A58A   aged, dirty cream lime plaster
+//   borders and bands      #542D32   dark weathered maroon
+//   exposed brick          #704538   burnt terracotta
+//   plinth / foundation    #343D3B   charcoal stone
+//   moss and damp          #68705A   muted olive green
+//   window frames / wood   #30231D   dark aged wood
+//   entrance light         #D69A45   warm amber
+// ======================================================
+const PAL = {
+    plaster: "#B6A58A", band: "#542D32", brick: "#704538", stone: "#343D3B",
+    moss: "#68705A", wood: "#30231D", amber: "#D69A45"
+};
+
+// "#rrggbb" -> "rgba(r,g,b,a)", optionally darker (k < 1) or lighter (k > 1)
+function rgba(hex, a, k) {
+
+    k = k === undefined ? 1 : k;
+
+    const n = parseInt(hex.slice(1), 16);
+
+    const c = (s) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k)));
+
+    return "rgba(" + c(16) + "," + c(8) + "," + c(0) + "," + a + ")";
+}
+
+// phones: the same look with fewer extra layers (see buildNightLook)
+const IS_PHONE = (() => {
+
+    try {
+
+        const q = new URLSearchParams(location.search).get("touch");
+
+        if (q === "1") return true;
+
+        if (q === "0") return false;
+
+        return matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    }
+    catch (e) { return false; }
+})();
+
+// an irregular outline (a hole in the plaster, a flake of paint); returns its points and leaves the path open for fill / clip
+function raggedPath(g, cx, cy, rx, ry, n, jag) {
+
+    const pts = [];
+
+    for (let i = 0; i < n; i++) {
+
+        const a = (i / n) * Math.PI * 2;
+
+        const k = 1 - jag + Math.random() * jag * 2;
+
+        pts.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]);
+    }
+
+    tracePts(g, pts);
+
+    return pts;
+}
+
+function tracePts(g, pts) {
+
+    g.beginPath();
+
+    pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+
+    g.closePath();
+}
+
+// courses of real-sized bricks (230 x 75 mm  ~  48 x 16 px) laid over old lime mortar
+function drawBricks(g, x0, y0, x1, y1, tone) {
+
+    g.fillStyle = "rgb(138,126,106)";
+
+    g.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+    let row = 0;
+
+    for (let y = y0 - 16; y < y1; y += 16, row++) {
+
+        for (let x = x0 - 48 + (row % 2) * 24; x < x1; x += 48) {
+
+            const burnt = Math.random() < 0.12;
+
+            const k = (tone || 1) * (0.72 + Math.random() * 0.5) * (burnt ? 0.7 : 1);
+
+            g.fillStyle = rgba(PAL.brick, 1, k);
+
+            g.fillRect(x + 1, y + 1, 46, 14);
+
+            // a dusty, worn upper face
+            g.fillStyle = "rgba(176,146,124,0.07)";
+
+            g.fillRect(x + 1, y + 1, 46, 5);
+
+            // a chipped corner
+            if (Math.random() < 0.3) {
+
+                g.fillStyle = "rgba(38,22,18,0.45)";
+
+                g.fillRect(x + 3 + Math.random() * 36, y + 2 + Math.random() * 8, 3 + Math.random() * 7, 2 + Math.random() * 5);
+            }
+        }
+    }
+}
+
+
+// ======================================================
+// TEXTURES
+// ======================================================
+
+// the plaster of the walls: aged dirty cream, peeling paint, exposed brick, damp, moss, water stains, cracks
 function facadeTex() {
 
     return once("facadeTex", () =>
         canvasTexture(512, 512, (g, w, h) => {
 
-            // faded old plaster
-            g.fillStyle = "#8f8468";
+            const rr = Math.random;
+
+            // aged dirty cream plaster
+            g.fillStyle = PAL.plaster;
             g.fillRect(0, 0, w, h);
 
-            for (let i = 0; i < 5000; i++) {
-
-                const v = 105 + Math.random() * 60;
-
-                g.fillStyle =
-                    "rgba(" + v + "," + (v - 8) + "," + (v - 28) + "," +
-                    (0.06 + Math.random() * 0.1) + ")";
-
-                g.fillRect(
-                    Math.random() * w, Math.random() * h,
-                    1 + Math.random() * 4, 1 + Math.random() * 4
-                );
-            }
-
-            // broken plaster showing red brick
-            for (let i = 0; i < 6; i++) {
-
-                const px = Math.random() * (w - 120);
-                const py = Math.random() * (h - 100);
-                const pw = 50 + Math.random() * 90;
-                const ph = 40 + Math.random() * 70;
-
-                g.fillStyle = "#6c3a2b";
-                g.fillRect(px, py, pw, ph);
-
-                g.strokeStyle = "rgba(30,18,14,0.9)";
-                g.lineWidth = 2;
-
-                for (let y = py; y < py + ph; y += 12) {
-
-                    g.beginPath();
-                    g.moveTo(px, y);
-                    g.lineTo(px + pw, y);
-                    g.stroke();
-
-                    for (let x = px + ((y / 12) % 2) * 12; x < px + pw; x += 24) {
-
-                        g.beginPath();
-                        g.moveTo(x, y);
-                        g.lineTo(x, y + 12);
-                        g.stroke();
-                    }
-                }
-
-                blob(g, px + pw / 2, py + ph / 2, 8, "rgba(0,0,0,0)");
-            }
-
-            // black rain streaks running down from the top
-            for (let i = 0; i < 18; i++) {
-
-                const x = Math.random() * w;
-                const wd = 6 + Math.random() * 26;
-
-                const gr = g.createLinearGradient(
-                    0, 0, 0, h * (0.4 + Math.random() * 0.6)
-                );
-
-                gr.addColorStop(0, "rgba(14,12,10,0.55)");
-                gr.addColorStop(1, "rgba(14,12,10,0)");
-
-                g.fillStyle = gr;
-                g.fillRect(x, 0, wd, h);
-            }
-
-            // damp and moss at the bottom
-            const dg = g.createLinearGradient(0, h, 0, h - 130);
-
-            dg.addColorStop(0, "rgba(20,26,16,0.75)");
-            dg.addColorStop(1, "rgba(20,26,16,0)");
-
-            g.fillStyle = dg;
-            g.fillRect(0, h - 130, w, 130);
-
-            // old stains
-            for (let i = 0; i < 8; i++) {
+            // big soft patches: faded, yellowed and dirty paint
+            for (let i = 0; i < 46; i++) {
 
                 blob(
-                    g, Math.random() * w, Math.random() * h,
-                    14 + Math.random() * 40, "rgba(40,28,16,0.3)"
+                    g, rr() * w, rr() * h, 26 + rr() * 70,
+                    rr() < 0.45 ? "rgba(214,201,172,0.15)" : "rgba(118,101,78,0.15)"
                 );
             }
 
+            // the grain of the lime plaster
+            for (let i = 0; i < 6500; i++) {
+
+                g.fillStyle = rgba(PAL.plaster, 0.10 + rr() * 0.12, 0.8 + rr() * 0.36);
+
+                g.fillRect(rr() * w, rr() * h, 1 + rr() * 3, 1 + rr() * 3);
+            }
+
+            // broken plaster showing the old burnt-red brick
+            for (let i = 0; i < 5; i++) {
+
+                const pw = 56 + rr() * 80, ph = 40 + rr() * 56;
+
+                const cx = 90 + rr() * (w - 180), cy = 80 + rr() * (h - 160);
+
+                g.save();
+
+                const pts = raggedPath(g, cx, cy, pw / 2, ph / 2, 16, 0.22);
+
+                g.clip();
+
+                drawBricks(g, cx - pw, cy - ph, cx + pw, cy + ph, 1);
+
+                // the recess: the hole is shadowed all round inside
+                tracePts(g, pts);
+
+                g.lineJoin = "round";
+                g.strokeStyle = "rgba(26,16,14,0.55)";
+                g.lineWidth = 9;
+                g.stroke();
+
+                g.restore();
+
+                // the broken plaster edge catches a little light; crumbs lie below
+                tracePts(g, pts);
+
+                g.strokeStyle = "rgba(216,204,178,0.5)";
+                g.lineWidth = 1.4;
+                g.stroke();
+
+                for (let k = 0; k < 9; k++) {
+
+                    g.fillStyle = "rgba(196,182,154,0.6)";
+
+                    g.fillRect(cx + (rr() - 0.5) * pw * 1.2, cy + ph / 2 + rr() * 12, 1.5 + rr() * 3, 1.5 + rr() * 2.5);
+                }
+            }
+
+            // peeling paint: the top coat has curled away from the older lime wash beneath
+            for (let i = 0; i < 12; i++) {
+
+                const r = 10 + rr() * 22;
+
+                const cx = 40 + rr() * (w - 80), cy = 40 + rr() * (h - 80);
+
+                const pts = raggedPath(g, cx, cy, r * 1.3, r * 0.85, 11, 0.3);
+
+                g.fillStyle = "rgba(126,114,94,0.92)";
+                g.fill();
+
+                g.fillStyle = "rgba(84,74,58,0.22)";
+                g.fill();
+
+                // the curled edge: lit on top, shadowed beneath
+                g.lineWidth = 1.6;
+
+                g.strokeStyle = "rgba(220,208,180,0.7)";
+                g.beginPath();
+                for (let k = 0; k <= 6; k++) (k ? g.lineTo(pts[k][0], pts[k][1]) : g.moveTo(pts[k][0], pts[k][1]));
+                g.stroke();
+
+                g.strokeStyle = "rgba(44,34,28,0.45)";
+                g.beginPath();
+                for (let k = 6; k < pts.length; k++) (k > 6 ? g.lineTo(pts[k][0], pts[k][1]) : g.moveTo(pts[k][0], pts[k][1]));
+                g.stroke();
+            }
+
+            // water stains: rain running down from the sills and the cornices
+            for (let i = 0; i < 20; i++) {
+
+                const wd = 4 + rr() * 20, len = 140 + rr() * 300;
+
+                const x = rr() * (w - wd), y0 = rr() * (h - len);
+
+                const gr = g.createLinearGradient(0, y0, 0, y0 + len);
+
+                gr.addColorStop(0, "rgba(84,66,52,0)");
+                gr.addColorStop(0.2, "rgba(84,66,52,0.30)");
+                gr.addColorStop(1, "rgba(84,66,52,0)");
+
+                g.fillStyle = gr;
+                g.fillRect(x, y0, wd, len);
+            }
+
+            // old brown water marks
             for (let i = 0; i < 7; i++) {
 
-                crack(
-                    g, Math.random() * w, Math.random() * h,
-                    10 + Math.random() * 14,
-                    "rgba(10,8,6,0.8)", 1 + Math.random() * 1.5
-                );
+                blob(g, rr() * w, rr() * h, 16 + rr() * 38, "rgba(112,86,60,0.15)");
+            }
+
+            // damp and muted olive moss
+            for (let i = 0; i < 12; i++) {
+
+                const x = rr() * w, y = rr() * h, r = 16 + rr() * 38;
+
+                blob(g, x, y, r * 1.25, "rgba(70,62,46,0.16)");
+
+                blob(g, x, y, r, rgba(PAL.moss, 0.2 + rr() * 0.14));
+
+                for (let k = 0; k < 14; k++) {
+
+                    g.fillStyle = rgba(PAL.moss, 0.35, 0.8 + rr() * 0.4);
+
+                    g.fillRect(x + (rr() - 0.5) * r * 1.6, y + (rr() - 0.5) * r * 1.2, 2, 2);
+                }
+            }
+
+            // cracks (short ones, and two long ones)
+            for (let i = 0; i < 9; i++) {
+
+                crack(g, rr() * w, rr() * h, 10 + rr() * 16, "rgba(44,34,30,0.72)", 1 + rr() * 1.4);
+            }
+
+            for (let i = 0; i < 2; i++) {
+
+                crack(g, 60 + rr() * (w - 120), 60 + rr() * (h - 160), 46 + rr() * 22, "rgba(44,34,30,0.6)", 1.6);
             }
 
         }, true)
     );
 }
 
+// charcoal stone: plinth, compound wall, steps, gravestones.  Weathered, damp, mossy.
 function stoneTex() {
 
     return once("stoneTex", () =>
         canvasTexture(512, 256, (g, w, h) => {
 
-            g.fillStyle = "#4b4a46";
+            const rr = Math.random;
+
+            // dark mortar
+            g.fillStyle = rgba(PAL.stone, 1, 0.6);
             g.fillRect(0, 0, w, h);
 
             const rowH = 42;
@@ -156,44 +326,347 @@ function stoneTex() {
 
                 while (x < w) {
 
-                    const bw = 70 + Math.random() * 60;
+                    const bw = 70 + rr() * 60;
 
-                    const v = 66 + Math.random() * 38;
-
-                    g.fillStyle =
-                        "rgb(" + v + "," + (v - 2) + "," + (v - 8) + ")";
+                    g.fillStyle = rgba(PAL.stone, 1, 0.82 + rr() * 0.42);
 
                     g.fillRect(x + 2, y + 2, bw - 4, rowH - 4);
+
+                    // the face catches a little light on top and is dark underneath
+                    g.fillStyle = "rgba(190,200,196,0.06)";
+                    g.fillRect(x + 2, y + 2, bw - 4, 3);
+
+                    g.fillStyle = "rgba(0,0,0,0.2)";
+                    g.fillRect(x + 2, y + rowH - 6, bw - 4, 4);
 
                     x += bw;
                 }
             }
 
+            // grain
+            for (let i = 0; i < 2600; i++) {
+
+                g.fillStyle = rgba(PAL.stone, 0.22, 0.7 + rr() * 0.7);
+
+                g.fillRect(rr() * w, rr() * h, 1 + rr() * 2, 1 + rr() * 2);
+            }
+
+            // chalky salt on the faces and dark damp patches
+            for (let i = 0; i < 8; i++) {
+
+                blob(g, rr() * w, rr() * h, 8 + rr() * 22, "rgba(168,174,168,0.08)");
+            }
+
+            for (let i = 0; i < 10; i++) {
+
+                blob(g, rr() * w, rr() * h, 10 + rr() * 28, "rgba(8,12,12,0.28)");
+            }
+
+            // muted olive moss
             for (let i = 0; i < 16; i++) {
 
-                blob(
-                    g, Math.random() * w, Math.random() * h,
-                    10 + Math.random() * 28, "rgba(26,40,20,0.4)"
-                );
+                blob(g, rr() * w, rr() * h, 10 + rr() * 28, rgba(PAL.moss, 0.22 + rr() * 0.14));
             }
 
-            for (let i = 0; i < 5; i++) {
+            for (let i = 0; i < 6; i++) {
 
-                crack(
-                    g, Math.random() * w, Math.random() * h,
-                    8 + Math.random() * 10, "rgba(8,8,8,0.8)", 1.5
-                );
+                crack(g, rr() * w, rr() * h, 8 + rr() * 12, "rgba(8,10,10,0.8)", 1.5);
             }
 
+            // rising damp at the foot
             const mg = g.createLinearGradient(0, h, 0, h - 80);
 
-            mg.addColorStop(0, "rgba(18,30,12,0.65)");
-            mg.addColorStop(1, "rgba(18,30,12,0)");
+            mg.addColorStop(0, rgba(PAL.moss, 0.42));
+            mg.addColorStop(1, rgba(PAL.moss, 0));
 
             g.fillStyle = mg;
             g.fillRect(0, h - 80, w, 80);
 
         }, true)
+    );
+}
+
+// weathered maroon paint (cornices, quoins, sills, roof caps, porch roof)
+function bandTex() {
+
+    return once("bandTex", () =>
+        canvasTexture(256, 256, (g, w, h) => {
+
+            const rr = Math.random;
+
+            g.fillStyle = PAL.band;
+            g.fillRect(0, 0, w, h);
+
+            // faded, chalky paint
+            for (let i = 0; i < 30; i++) {
+
+                blob(g, rr() * w, rr() * h, 14 + rr() * 40, rr() < 0.5 ? "rgba(140,98,98,0.14)" : "rgba(30,16,20,0.16)");
+            }
+
+            for (let i = 0; i < 2400; i++) {
+
+                g.fillStyle = rgba(PAL.band, 0.12 + rr() * 0.12, 0.7 + rr() * 0.7);
+
+                g.fillRect(rr() * w, rr() * h, 1 + rr() * 2, 1 + rr() * 2);
+            }
+
+            // limewash and rain dirt running down
+            for (let i = 0; i < 13; i++) {
+
+                const wd = 3 + rr() * 12, len = 90 + rr() * 140;
+
+                const x = rr() * (w - wd), y0 = rr() * (h - len);
+
+                const gr = g.createLinearGradient(0, y0, 0, y0 + len);
+
+                const c = i < 7 ? "176,156,138" : "18,12,14";
+
+                gr.addColorStop(0, "rgba(" + c + ",0)");
+                gr.addColorStop(0.25, "rgba(" + c + "," + (i < 7 ? 0.16 : 0.3) + ")");
+                gr.addColorStop(1, "rgba(" + c + ",0)");
+
+                g.fillStyle = gr;
+                g.fillRect(x, y0, wd, len);
+            }
+
+            // flaked paint showing the pale plaster below
+            for (let i = 0; i < 9; i++) {
+
+                const r = 4 + rr() * 9;
+
+                raggedPath(g, 14 + rr() * (w - 28), 14 + rr() * (h - 28), r * 1.3, r * 0.8, 9, 0.3);
+
+                g.fillStyle = "rgba(160,146,122,0.85)";
+                g.fill();
+
+                g.strokeStyle = "rgba(20,10,12,0.5)";
+                g.lineWidth = 1;
+                g.stroke();
+            }
+
+            for (let i = 0; i < 4; i++) {
+
+                crack(g, rr() * w, rr() * h, 8 + rr() * 12, "rgba(16,8,10,0.7)", 1.2);
+            }
+
+        }, true)
+    );
+}
+
+// burnt terracotta brick (chimneys)
+function brickTex() {
+
+    return once("brickTex", () =>
+        canvasTexture(240, 256, (g, w, h) => {
+
+            const rr = Math.random;
+
+            drawBricks(g, 0, 0, w, h, 0.95);
+
+            // soot and rain dirt
+            for (let i = 0; i < 8; i++) {
+
+                const wd = 6 + rr() * 16, len = 80 + rr() * 120;
+
+                const x = rr() * (w - wd), y0 = rr() * (h - len);
+
+                const gr = g.createLinearGradient(0, y0, 0, y0 + len);
+
+                gr.addColorStop(0, "rgba(20,14,12,0)");
+                gr.addColorStop(0.25, "rgba(20,14,12,0.34)");
+                gr.addColorStop(1, "rgba(20,14,12,0)");
+
+                g.fillStyle = gr;
+                g.fillRect(x, y0, wd, len);
+            }
+
+            // white salt bloom and olive moss in the joints
+            for (let i = 0; i < 6; i++) blob(g, rr() * w, rr() * h, 8 + rr() * 18, "rgba(214,206,190,0.13)");
+
+            for (let i = 0; i < 6; i++) blob(g, rr() * w, rr() * h, 8 + rr() * 16, rgba(PAL.moss, 0.28));
+
+        }, true)
+    );
+}
+
+// dark aged wood: window frames, shutters, posts, signs
+function woodTex() {
+
+    return once("woodTex", () =>
+        canvasTexture(128, 256, (g, w, h) => {
+
+            const rr = Math.random;
+
+            g.fillStyle = PAL.wood;
+            g.fillRect(0, 0, w, h);
+
+            // grain (low contrast: the texture is stretched over boards of every size)
+            for (let i = 0; i < 56; i++) {
+
+                g.strokeStyle = rr() < 0.6 ? "rgba(12,8,6,0.28)" : "rgba(96,76,58,0.12)";
+
+                g.lineWidth = 0.6 + rr() * 1.4;
+
+                let px = rr() * w;
+
+                g.beginPath();
+                g.moveTo(px, 0);
+
+                for (let y = 24; y <= h; y += 24) {
+
+                    px += (rr() - 0.5) * 5;
+
+                    g.lineTo(px, y);
+                }
+
+                g.stroke();
+            }
+
+            // grey weathering where the rain hits and the sun dried it
+            for (let i = 0; i < 10; i++) blob(g, rr() * w, rr() * h, 10 + rr() * 26, "rgba(112,104,94,0.08)");
+
+            // knots and cracks
+            for (let i = 0; i < 2; i++) {
+
+                g.fillStyle = "rgba(10,6,4,0.4)";
+
+                g.beginPath();
+                g.ellipse(rr() * w, rr() * h, 4 + rr() * 4, 7 + rr() * 5, 0, 0, 6.28);
+                g.fill();
+            }
+
+            for (let i = 0; i < 4; i++) crack(g, rr() * w, rr() * h, 10 + rr() * 16, "rgba(8,6,4,0.6)", 1);
+
+        }, true)
+    );
+}
+
+// a soft dark edge (baked ambient shadow): opaque at the bottom of the picture, clear at the top
+function shadeTex() {
+
+    return once("shadeTex", () =>
+        canvasTexture(16, 128, (g, w, h) => {
+
+            const gr = g.createLinearGradient(0, h, 0, 0);
+
+            gr.addColorStop(0, "rgba(0,0,0,0.85)");
+            gr.addColorStop(0.3, "rgba(0,0,0,0.5)");
+            gr.addColorStop(0.65, "rgba(0,0,0,0.14)");
+            gr.addColorStop(1, "rgba(0,0,0,0)");
+
+            g.fillStyle = gr;
+            g.fillRect(0, 0, w, h);
+
+        }, false)
+    );
+}
+
+// a soft round light / shadow (white, the alpha does the work; the material gives the colour)
+function discTex() {
+
+    return once("discTex", () =>
+        canvasTexture(128, 128, (g, w, h) => {
+
+            const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+
+            gr.addColorStop(0, "rgba(255,255,255,1)");
+            gr.addColorStop(0.3, "rgba(255,255,255,0.62)");
+            gr.addColorStop(0.65, "rgba(255,255,255,0.18)");
+            gr.addColorStop(1, "rgba(255,255,255,0)");
+
+            g.fillStyle = gr;
+            g.fillRect(0, 0, w, h);
+
+        }, false)
+    );
+}
+
+// what the wet ground mirrors (only the puddles and the road use it): a dark sky, the moon, the warm porch lamps.
+// It is a small picture; nothing is drawn every frame.
+function wetEnvTex() {
+
+    return once("wetEnv", () => {
+
+        const t = canvasTexture(256, 128, (g, w, h) => {
+
+            const sky = g.createLinearGradient(0, 0, 0, h);
+
+            sky.addColorStop(0, "#070a12");
+            sky.addColorStop(0.4, "#151c2a");
+            sky.addColorStop(0.5, "#232d3d");       // haze on the horizon
+            sky.addColorStop(0.52, "#10120f");
+            sky.addColorStop(1, "#050504");
+
+            g.fillStyle = sky;
+            g.fillRect(0, 0, w, h);
+
+            const spot = (x, y, r, rgb, a) => {
+
+                const gr = g.createRadialGradient(x, y, 0, x, y, r);
+
+                gr.addColorStop(0, "rgba(" + rgb + "," + a + ")");
+                gr.addColorStop(1, "rgba(" + rgb + ",0)");
+
+                g.fillStyle = gr;
+                g.fillRect(x - r, y - r, r * 2, r * 2);
+            };
+
+            // the moon (north-west, high)
+            spot(50, 48, 15, "214,224,244", 0.95);
+
+            // the warm porch lamps: low, to the west of the road (the seam of the picture is due west)
+            spot(0, 63, 12, "214,154,69", 0.9);
+            spot(256, 63, 12, "214,154,69", 0.9);
+
+        }, false);
+
+        if (t) t.mapping = THREE.EquirectangularReflectionMapping;
+
+        return t;
+    });
+}
+
+// a box whose texture TILES (R.box stretches one copy of the texture over the whole box)
+function tbox(R, mat, w, h, d, x, yb, z, tile) {
+
+    const g = new THREE.BoxGeometry(w, h, d);
+
+    applyBoxUV(g, w, h, d, tile || 2.5);
+
+    const m = new THREE.Mesh(g, mat);
+
+    m.position.set(x, yb + h / 2, z);
+
+    R.group.add(m);
+
+    R.merge.push(m);
+
+    return m;
+}
+
+
+// a soft oval for a puddle (the green channel is the opacity)
+function puddleMask() {
+
+    return once("puddleMask", () =>
+        canvasTexture(128, 128, (g, w, h) => {
+
+            g.fillStyle = "#000";
+            g.fillRect(0, 0, w, h);
+
+            const gr = g.createRadialGradient(64, 64, 0, 64, 64, 62);
+
+            gr.addColorStop(0, "#fff");
+            gr.addColorStop(0.55, "#fff");
+            gr.addColorStop(0.85, "#555");
+            gr.addColorStop(1, "#000");
+
+            g.fillStyle = gr;
+            g.fillRect(0, 0, w, h);
+
+            for (let i = 0; i < 5; i++) blob(g, 20 + Math.random() * 88, 20 + Math.random() * 88, 12 + Math.random() * 14, "rgba(255,255,255,0.7)");
+
+        }, false)
     );
 }
 
@@ -340,9 +813,9 @@ function mossTex() {
                 const x = 6 + Math.random() * (w - 12);
 
                 g.strokeStyle =
-                    "rgba(" + (80 + Math.random() * 30) + "," +
-                    (90 + Math.random() * 30) + "," +
-                    (76 + Math.random() * 24) + ",0.9)";
+                    "rgba(" + (92 + Math.random() * 20) + "," +
+                    (100 + Math.random() * 20) + "," +
+                    (76 + Math.random() * 18) + ",0.9)";
 
                 g.lineWidth = 1 + Math.random() * 2;
 
@@ -558,7 +1031,7 @@ function ivyTex() {
 
                         g.fillStyle =
                             Math.random() < 0.5
-                                ? "rgba(46,52,24,0.95)"
+                                ? "rgba(70,78,56,0.95)"
                                 : "rgba(70,50,24,0.95)";
 
                         g.beginPath();
@@ -591,9 +1064,11 @@ export function getFacadeMaterial() {
 
         return new THREE.MeshStandardMaterial({
             map: t || null,
-            color: t ? 0xffffff : 0x8f8468,
-            roughness: 0.95,
-            // faintly lit by the moon so you can see it from the gate
+            bumpMap: t || null,
+            bumpScale: 1.0,
+            color: t ? 0xffffff : 0xb6a58a,
+            roughness: 0.92,
+            // faintly lit by the moon so you can see it from the gate (the real moonlight is in buildNightLook)
             emissive: 0x1c2438,
             emissiveMap: t || null,
             emissiveIntensity: 0.55
@@ -609,15 +1084,65 @@ function E() {
 
         const bk = barkTex();
 
+        const wd = woodTex();
+
         return {
 
+            // charcoal stone (#343D3B): plinth, compound wall, steps, gravestones
             stone: new THREE.MeshStandardMaterial({
                 map: st || null,
-                color: st ? 0xffffff : 0x5a5954,
-                roughness: 1,
-                emissive: 0x12161e,
+                bumpMap: st || null,
+                bumpScale: 1.4,
+                color: st ? 0xffffff : 0x343d3b,
+                roughness: 0.96,
+                emissive: 0x161c24,
                 emissiveMap: st || null,
                 emissiveIntensity: 0.5
+            }),
+
+            // weathered maroon paint (#542D32): cornices, quoins, sills, roof caps, porch roof, door surround
+            band: new THREE.MeshStandardMaterial({
+                map: bandTex() || null,
+                color: bandTex() ? 0xffffff : 0x542d32,
+                roughness: 0.9,
+                emissive: 0x1a1518,
+                emissiveMap: bandTex() || null,
+                emissiveIntensity: 0.5
+            }),
+
+            // burnt terracotta brick (#704538): chimneys
+            brick: new THREE.MeshStandardMaterial({
+                map: brickTex() || null,
+                bumpMap: brickTex() || null,
+                bumpScale: 1.2,
+                color: brickTex() ? 0xffffff : 0x704538,
+                roughness: 0.95,
+                emissive: 0x1a1412,
+                emissiveMap: brickTex() || null,
+                emissiveIntensity: 0.45
+            }),
+
+            // subtle rusty iron grills (dull, only a little metal: there is no sky to mirror)
+            grill: new THREE.MeshStandardMaterial({
+                color: 0x4b3123, roughness: 0.74, metalness: 0.3
+            }),
+
+            // baked soft shadows (flat, never lit)
+            shade: new THREE.MeshBasicMaterial({
+                map: shadeTex() || null, color: 0x05060a, transparent: true, opacity: 0.8,
+                depthWrite: false, side: THREE.DoubleSide,
+                polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+            }),
+
+            shadeDisc: new THREE.MeshBasicMaterial({
+                map: discTex() || null, color: 0x05060a, transparent: true, opacity: 0.55,
+                depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+            }),
+
+            // low ground fog inside the compound
+            fogLow: new THREE.MeshBasicMaterial({
+                map: mistTex() || null, color: 0x7f90ad, transparent: true,
+                opacity: IS_PHONE ? 0.16 : 0.2, depthWrite: false, side: THREE.DoubleSide, fog: false
             }),
 
             bark: new THREE.MeshStandardMaterial({
@@ -650,19 +1175,20 @@ function E() {
             }),
 
             mossClump: new THREE.MeshStandardMaterial({
-                color: 0x2c3524, roughness: 1
+                color: 0x4a5340, roughness: 1
             }),
 
             rust: new THREE.MeshStandardMaterial({
-                color: 0x3a2418, roughness: 0.8, metalness: 0.6
+                color: 0x4a2c1e, roughness: 0.78, metalness: 0.35
             }),
 
             blackIron: new THREE.MeshStandardMaterial({
                 color: 0x111214, roughness: 0.55, metalness: 0.8
             }),
 
+            // dark aged wood (#30231D): window frames, shutters, posts, signs
             wood: new THREE.MeshStandardMaterial({
-                color: 0x33261a, roughness: 0.95
+                map: wd || null, color: wd ? 0xffffff : 0x30231d, roughness: 0.88
             }),
 
             roofTile: new THREE.MeshStandardMaterial({
@@ -689,16 +1215,20 @@ function E() {
 
             mist: new THREE.MeshBasicMaterial({
                 map: mistTex() || null,
-                color: 0x9fb0cc,
+                color: 0x8fa0ba,
                 transparent: true,
-                opacity: 0.32,
+                opacity: 0.3,
                 depthWrite: false,
                 side: THREE.DoubleSide,
                 fog: false
             }),
 
+            // wet ground: still water (smooth, not metal) that mirrors the sky, the moon and the porch lamps
             puddle: new THREE.MeshStandardMaterial({
-                color: 0x07090d, roughness: 0.4, metalness: 0.2
+                color: 0x050609, roughness: 0.07, metalness: 0,
+                envMap: wetEnvTex() || null, envMapIntensity: 3.2,
+                alphaMap: puddleMask() || null, transparent: true, depthWrite: false,
+                polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
             }),
 
             soil: new THREE.MeshStandardMaterial({
@@ -1148,77 +1678,130 @@ function buildFacade(R, rng) {
 
     const S = 15.25;                   // outer face of the walls
 
-    // dark stone plinth round the bottom
-    R.box(e.stone, 30.9, 0.9, 0.5, 0, 0, -S - 0.1);
+    // (v32) the new details use their OWN random stream, so the shared rng keeps its sequence:
+    // the shutters and the hand prints stay exactly where they were
+    const dr = mulberry32(32032);
 
-    R.box(e.stone, 30.9, 0.9, 0.5, 0, 0, S + 0.1);
+    // charcoal stone plinth (the foundation) round the bottom
+    tbox(R, e.stone, 30.9, 0.9, 0.5, 0, 0, -S - DZ - 0.1);
 
-    R.box(e.stone, 0.5, 0.9, 30.9, -S - 0.1, 0, 0);
+    tbox(R, e.stone, 30.9, 0.9, 0.5, 0, 0, S + DZ + 0.1);
 
-    R.box(e.stone, 0.5, 0.9, 14.5, S + 0.1, 0, -8.2);
+    tbox(R, e.stone, 0.5, 0.9, 30.9 + 2 * DZ, -S - 0.1, 0, 0);
 
-    R.box(e.stone, 0.5, 0.9, 14.5, S + 0.1, 0, 8.2);
+    tbox(R, e.stone, 0.5, 0.9, 14.5 + DZ, S + 0.1, 0, -8.2 - DZ / 2);
 
-    // cornice bands between the floors and under the roof
+    tbox(R, e.stone, 0.5, 0.9, 14.5 + DZ, S + 0.1, 0, 8.2 + DZ / 2);
+
+    // weathered maroon cornice bands between the floors and under the roof
     for (const y of [3.78, 7.78, 11.78]) {
 
-        R.box(e.stone, 31.0, 0.26, 0.45, 0, y, -S - 0.07);
+        tbox(R, e.band, 31.0, 0.26, 0.45, 0, y, -S - DZ - 0.07);
 
-        R.box(e.stone, 31.0, 0.26, 0.45, 0, y, S + 0.07);
-
-if (y > 11) { R.box(e.stone, 0.45, 0.26, 26.3, -S - 0.07, y, -2.35); R.box(e.stone, 0.45, 0.26, 2.3, -S - 0.07, y, 14.35); }
-        else R.box(e.stone, 0.45, 0.26, 31.0, -S - 0.07, y, 0);
-
-        R.box(e.stone, 0.45, 0.26, 31.0, S + 0.07, y, 0);
+        tbox(R, e.band, 31.0, 0.26, 0.45, 0, y, S + DZ + 0.07);
+        if (y > 11) { tbox(R, e.band, 0.45, 0.26, 26.3 + DZ, -S - 0.07, y, -2.35 - DZ / 2); tbox(R, e.band, 0.45, 0.26, 2.3 + DZ, -S - 0.07, y, 14.35 + DZ / 2); }
+        else tbox(R, e.band, 0.45, 0.26, 31.0 + 2 * DZ, -S - 0.07, y, 0);
+        tbox(R, e.band, 0.45, 0.26, 31.0 + 2 * DZ, S + 0.07, y, 0);
     }
 
-    // corner stones
+    // corner stones (maroon quoins)
     for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
 
-            R.box(e.stone, 0.9, 13.4, 0.9, sx * (S - 0.05), 0, sz * (S - 0.05));
-
-            R.box(e.stone, 1.1, 0.3, 1.1, sx * (S - 0.05), 13.4, sz * (S - 0.05));
+            const qz = sz < 0 ? -(S + DZ - 0.05) : S + DZ - 0.05;
+            tbox(R, e.band, 0.9, 13.4, 0.9, sx * (S - 0.05), 0, qz);
+            tbox(R, e.band, 1.1, 0.3, 1.1, sx * (S - 0.05), 13.4, qz);
         }
     }
 
-    // roof edge: capped parapet, chimneys, lightning rod
-    R.box(e.stone, 31.0, 0.2, 0.7, 0, 13.2, -S + 0.2);
+    // roof edge: capped parapet (maroon coping), brick chimneys, lightning rod
+    tbox(R, e.band, 31.0, 0.2, 0.7, 0, 13.2, -S - DZ + 0.2);
 
-    R.box(e.stone, 31.0, 0.2, 0.7, 0, 13.2, S - 0.2);
+    tbox(R, e.band, 31.0, 0.2, 0.7, 0, 13.2, S + DZ - 0.2);
 
 // (v24) the west cap is cut where the back-stairs gate stands (z 10.8 .. 13.2): nothing runs through the gate
-    R.box(e.stone, 0.7, 0.2, 26.3, -S + 0.2, 13.2, -2.35);
-    R.box(e.stone, 0.7, 0.2, 2.3, -S + 0.2, 13.2, 14.35);
+    tbox(R, e.band, 0.7, 0.2, 26.3 + DZ, -S + 0.2, 13.2, -2.35 - DZ / 2);
+    tbox(R, e.band, 0.7, 0.2, 2.3 + DZ, -S + 0.2, 13.2, 14.35 + DZ / 2);
 
-    R.box(e.stone, 0.7, 0.2, 31.0, S - 0.2, 13.2, 0);
+    tbox(R, e.band, 0.7, 0.2, 31.0 + 2 * DZ, S - 0.2, 13.2, 0);
 
-    for (const [cx, cz] of [[-8.5, 6.5], [9.5, -4.5]]) {
+    for (const [cx, cz] of [[-8.5, 12.5], [9.5, -12.5]]) {
 
-        R.box(e.stone, 1.1, 3.2, 1.1, cx, 12.0, cz);
+        tbox(R, e.brick, 1.1, 3.2, 1.1, cx, 12.0, cz, 1.2);
 
-        R.box(e.stone, 1.4, 0.25, 1.4, cx, 15.2, cz);
+        R.box(e.band, 1.4, 0.25, 1.4, cx, 15.2, cz);
 
         R.collider(1.1, 3.2, 1.1, cx, 12.0, cz);
     }
 
-    R.cyl(e.blackIron, 0.05, 3.0, 11.5, 12.0, 11.5);
+    R.cyl(e.blackIron, 0.05, 3.0, 11.5, 12.0, 11.5 + DZ);       // (v54) lightning rod: was over the garden
 
-    // windows: sill, head stone, crooked shutters
+    // windows: sill, head stone, crooked shutters  (+ v32: dark wooden frame, rusty grill, maroon border, a lit pane here and there)
     const wx = [-11.6, -4.6, 4.6, 11.6];
+
+    // the few windows where a lamp is lit behind the curtains (very faint amber)
+    const LIT = new Set(["4|-1|11.6", "8|1|11.6", "0|1|4.6", "8|-1|-4.6", "4|1|-11.6"]);
 
     for (const fy of [0, 4, 8]) {
         for (const side of [-1, 1]) {
             for (const x of wx) {
 
-                const z = side * S;
+                const z = side < 0 ? -(S + DZ) : S + DZ;
 
                 // (v23) the window with its sill and shutters is SOLID from outside: you cannot walk into it
                 if (fy === 0) R.collider(3.0, 3.0, 0.9, x, 0, z + side * 0.3);
-                // stone sill + head
-                R.box(e.stone, 2.1, 0.14, 0.45, x, fy + 0.9, z + side * 0.08);
+                // maroon sill + head
+                R.box(e.band, 2.1, 0.14, 0.45, x, fy + 0.9, z + side * 0.08);
 
-                R.box(e.stone, 2.1, 0.22, 0.4, x, fy + 2.8, z + side * 0.05);
+                R.box(e.band, 2.1, 0.22, 0.4, x, fy + 2.8, z + side * 0.05);
+
+                // (v32) maroon painted border down both sides of the opening (it joins the sill and the head)
+                for (const s of [-1, 1]) R.box(e.band, 0.13, 1.76, 0.1, x + s * 0.99, fy + 1.04, z + side * 0.05);
+
+                // (v32) aged dark wooden frame: two jambs, a top rail, a mullion and a transom
+                for (const s of [-1, 1]) R.box(e.wood, 0.1, 1.84, 0.09, x + s * 0.85, fy + 0.98, z + side * 0.045);
+
+                R.box(e.wood, 1.8, 0.08, 0.09, x, fy + 2.72, z + side * 0.045);
+
+                R.box(e.wood, 0.06, 1.76, 0.06, x, fy + 1.02, z - side * 0.08);
+
+                R.box(e.wood, 1.62, 0.06, 0.06, x, fy + 1.87, z - side * 0.08);
+
+                // (v32) rusty iron grill just outside the glass: upright bars, two flat cross bars (a bar bent or gone here and there)
+                for (let b = -2; b <= 2; b++) {
+
+                    const r = dr();
+
+                    if (r < 0.06) continue;
+
+                    R.cyl(
+                        e.grill, 0.03, 1.78, x + b * 0.3 + (r > 0.94 ? 0.05 : 0), fy + 1.01, z - side * 0.03,
+                        r > 0.94 ? { rz: (dr() - 0.5) * 0.12 } : undefined
+                    );
+                }
+
+                R.box(e.grill, 1.62, 0.035, 0.035, x, fy + 1.45, z - side * 0.03);
+
+                R.box(e.grill, 1.62, 0.035, 0.035, x, fy + 2.35, z - side * 0.03);
+
+                // (v32) a very faint lamp glow behind the glass: a pane that only shows from OUTSIDE
+                if (LIT.has(fy + "|" + side + "|" + x)) {
+
+                    const gm = new THREE.MeshBasicMaterial({
+                        map: discTex() || null, color: new THREE.Color(PAL.amber), transparent: true,
+                        opacity: 0.2, depthWrite: false
+                    });
+
+                    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 1.76), gm);
+
+                    pane.position.set(x, fy + 1.9, z - side * 0.2);
+
+                    pane.rotation.y = side > 0 ? 0 : Math.PI;      // faces outwards only
+
+                    R.group.add(pane);
+
+                    NIGHT.windows.push({ mat: gm, base: 0.16 + dr() * 0.08, ph: dr() * 6.28, flick: dr() < 0.4 });
+                }
 
                 // shutters hang open at odd angles, some are missing
                 for (const s of [-1, 1]) {
@@ -1244,7 +1827,7 @@ if (y > 11) { R.box(e.stone, 0.45, 0.26, 26.3, -S - 0.07, y, -2.35); R.box(e.sto
     }
 
     // down-pipes on the corners
-    for (const [px, pz] of [[-S - 0.2, -8], [S + 0.2, 8], [-8, S + 0.2], [8, -S - 0.2]]) {
+    for (const [px, pz] of [[-S - 0.2, -8], [S + 0.2, 8], [-8, S + DZ + 0.2], [8, -S - DZ - 0.2]]) {
 
         R.cyl(e.rust, 0.14, 12.6, px, 0, pz);
 
@@ -1258,11 +1841,11 @@ if (y > 11) { R.box(e.stone, 0.45, 0.26, 26.3, -S - 0.07, y, -2.35); R.box(e.sto
         [-S - 0.04, 6, -6, 3.4, 6.5, -Math.PI / 2],
         [-S - 0.04, 5, 8, 3.0, 8.5, -Math.PI / 2],
         [S + 0.04, 7, -9, 3.4, 7.5, Math.PI / 2],
-        [-6, 6, S + 0.04, 3.6, 7.5, 0],
-        [7, 5, S + 0.04, 3.2, 8.5, 0],
-        [-8, 6, -S - 0.04, 3.4, 7.5, Math.PI],
-        [6, 5.5, -S - 0.04, 3.8, 8.5, Math.PI],
-        [13, 5, S + 0.04, 2.6, 7.0, 0]
+        [-6, 6, S + DZ + 0.04, 3.6, 7.5, 0],
+        [7, 5, S + DZ + 0.04, 3.2, 8.5, 0],
+        [-8, 6, -S - DZ - 0.04, 3.4, 7.5, Math.PI],
+        [6, 5.5, -S - DZ - 0.04, 3.8, 8.5, Math.PI],
+        [13, 5, S + DZ + 0.04, 2.6, 7.0, 0]
     ];
 
     for (const [ix, iy, iz, iw, ih, iry] of ivyPlace) {
@@ -1275,7 +1858,7 @@ if (y > 11) { R.box(e.stone, 0.45, 0.26, 26.3, -S - 0.07, y, -2.35); R.box(e.sto
 
         R.pln(
             m.hand, 0.3, 0.3,
-            -9 + rng() * 6, 1.0 + rng() * 1.2, S + 0.02,
+            -9 + rng() * 6, 1.0 + rng() * 1.2, S + DZ + 0.02,
             { rz: (rng() - 0.5) * 0.6 }
         );
     }
@@ -1304,17 +1887,18 @@ function buildPorch(R, rng) {
     // columns
     for (const cz of [-2.1, 2.1]) {
 
-        R.cyl(e.stone, 0.55, 3.67, 18.2, 0.03, cz);
+        // plastered shaft with a maroon base and capital
+        R.cyl(getFacadeMaterial(), 0.55, 3.67, 18.2, 0.03, cz);
 
-        R.cyl(e.stone, 0.75, 0.2, 18.2, 0.03, cz);
+        R.cyl(e.band, 0.75, 0.2, 18.2, 0.03, cz);
 
-        R.cyl(e.stone, 0.75, 0.2, 18.2, 3.5, cz);
+        R.cyl(e.band, 0.75, 0.2, 18.2, 3.5, cz);
 
         R.collider(0.6, 3.6, 0.6, 18.2, 0, cz);
     }
 
     // porch roof slab
-    R.box(e.stone, 3.7, 0.3, 5.4, 16.9, 3.7, 0);
+    R.box(e.band, 3.7, 0.3, 5.4, 16.9, 3.7, 0);
 
     // gable (triangle) above the roof slab, facing east
     const shape = new THREE.Shape();
@@ -1328,7 +1912,12 @@ function buildPorch(R, rng) {
         depth: 0.35, bevelEnabled: false
     });
 
-    const gable = new THREE.Mesh(geo, e.stone);
+    // (v32) the gable is plastered like the wall (the texture is scaled to match) with maroon raking boards on both slopes
+    const guv = geo.attributes.uv;
+
+    for (let i = 0; i < guv.count; i++) guv.setXY(i, guv.getX(i) * 0.4, guv.getY(i) * 0.4);
+
+    const gable = new THREE.Mesh(geo, getFacadeMaterial());
 
     gable.rotation.y = Math.PI / 2;
 
@@ -1338,12 +1927,19 @@ function buildPorch(R, rng) {
 
     R.merge.push(gable);
 
+    const rake = Math.atan2(1.5, 2.7), rakeLen = Math.hypot(2.7, 1.5) + 0.25;
+
+    for (const sgn of [-1, 1]) R.box(e.band, 0.5, 0.14, rakeLen, 18.675, 4.74, sgn * 1.35, { rx: sgn * rake });
+
     // stone surround of the front door
-    R.box(e.stone, 0.3, 3.2, 0.3, 15.35, 0, -1.0);
+    R.box(e.band, 0.3, 3.2, 0.3, 15.35, 0, -1.0);
 
-    R.box(e.stone, 0.3, 3.2, 0.3, 15.35, 0, 1.0);
+    R.box(e.band, 0.3, 3.2, 0.3, 15.35, 0, 1.0);
 
-    R.box(e.stone, 0.35, 0.3, 2.4, 15.35, 3.1, 0);
+    R.box(e.band, 0.35, 0.3, 2.4, 15.35, 3.1, 0);
+
+    // (v32) a dark wooden head beam over the door
+    R.box(e.wood, 0.14, 0.12, 1.9, 15.3, 3.0, 0);
 
     // (a plain stone lintel: nothing is mounted over the door)
 
@@ -1353,7 +1949,7 @@ function buildPorch(R, rng) {
         R.box(e.blackIron, 0.3, 0.4, 0.3, 17.85, 2.7, lz);
 
         bulb(R, 17.85, lz, dead, "Y", {
-            y: 2.9, top: 3.1, color: 0xffc070, light: 0xffaa55
+            y: 2.9, top: 3.1, color: 0xE6B36A, light: 0xD69A45
         });
     }
 
@@ -1402,6 +1998,9 @@ function buildPorch(R, rng) {
 // ======================================================
 
 const WALL = 27;              // half-size of the compound
+// (v55) the building is 2 x DZ longer, so the compound wall is too: z -WALL_S .. WALL_S (the gate stays at x 27)
+const WALL_S = 27 + DZ;
+const WALL_N = -WALL_S;
 
 const WALL_H = 2.7;
 
@@ -1461,35 +2060,36 @@ function buildCompound(R, rng) {
     const W = WALL;
 
     // four sides (east side is split for the gate)
-    wallSegment(R, -W, -W, W, -W);
+    wallSegment(R, -W, WALL_N, W, WALL_N);
 
     // two short wing walls that run OUT from the gate pillars to frame the entrance
     // (the wall now has a proper gateway instead of just ending at the pillars)
 // (v23: the two wing walls in front of the gate are removed)
 
-    wallSegment(R, -W, W, W, W);
+    wallSegment(R, -W, WALL_S, W, WALL_S);
 
-    wallSegment(R, -W, -W, -W, W);
+    wallSegment(R, -W, WALL_N, -W, WALL_S);
 
-    wallSegment(R, W, -W, W, -GATE_HALF - 0.6);
+    wallSegment(R, W, WALL_N, W, -GATE_HALF - 0.6);
 
-    wallSegment(R, W, GATE_HALF + 0.6, W, W);
+    wallSegment(R, W, GATE_HALF + 0.6, W, WALL_S);
 
     // stone pillars every 9 m
     for (let t = -W; t <= W; t += 9) {
-
-        for (const [px, pz] of [[t, -W], [t, W], [-W, t]]) {
-
+        for (const [px, pz] of [[t, WALL_N], [t, WALL_S]]) {
             R.box(e.stone, 0.95, 3.4, 0.95, px, 0, pz);
-
-            R.box(e.stone, 1.15, 0.2, 1.15, px, 3.4, pz);
+            R.box(e.band, 1.15, 0.2, 1.15, px, 3.4, pz);
         }
-
+    }
+    // (v54) the long sides: a pillar every 9 m from the north corner to the south corner
+    for (const t of [-27, -18, -9, 0, 9, 18, 27]) {
+        R.box(e.stone, 0.95, 3.4, 0.95, -W, 0, t);
+        R.box(e.band, 1.15, 0.2, 1.15, -W, 3.4, t);
         if (Math.abs(t) > 4) R.box(e.stone, 0.95, 3.4, 0.95, W, 0, t);
     }
 
     // rubble where the wall has crumbled
-    for (const [rx, rz] of [[-14, W - 0.3], [10, -W + 0.3], [-W + 0.3, 9], [W - 0.3, -15]]) {
+    for (const [rx, rz] of [[-14, WALL_S - 0.3], [10, WALL_N + 0.3], [-W + 0.3, 9], [W - 0.3, -15]]) {
 
         for (let i = 0; i < 9; i++) {
 
@@ -1502,7 +2102,7 @@ function buildCompound(R, rng) {
     }
 
     // dead vines on the wall (inside)
-    for (const [vx, vz, vr] of [[-8, W - 0.32, Math.PI], [12, -W + 0.32, 0], [-W + 0.32, -6, Math.PI / 2]]) {
+    for (const [vx, vz, vr] of [[-8, WALL_S - 0.32, Math.PI], [12, WALL_N + 0.32, 0], [-W + 0.32, -6, Math.PI / 2]]) {
 
         R.pln(e.ivy, 3.2, 2.6, vx, 1.4, vz, { ry: vr });
     }
@@ -1512,11 +2112,10 @@ function buildCompound(R, rng) {
 
         const side = Math.floor(rng() * 3);
 
-        const t = -W + rng() * 2 * W;
-
+        const u = rng();
+        const t = side === 2 ? WALL_N + u * (WALL_S - WALL_N) : -W + u * 2 * W;
         const cx = side === 0 ? t : side === 1 ? t : -W;
-
-        const cz = side === 0 ? -W : side === 1 ? W : t;
+        const cz = side === 0 ? WALL_N : side === 1 ? WALL_S : t;
 
 R.sph(m.dark, 0.3, cx, WALL_H + 0.2, cz);          // (v23) the crow SITS on the wall top, not in the air
         R._m(U.cone, m.dark, 0.1, 0.22, 0.1, cx + 0.14, WALL_H + 0.24, cz, { rz: -1.57 });
@@ -1860,8 +2459,11 @@ function buildGate(R, rng) {
         registerDoor(lf.pivot, 0, -lf.ldir * 1.7, false, "gate")
     );
 
-    // the ending: the gate opens by itself and stays open
-    events.on("outro-open-gate", () => { handles.forEach((hd) => hd.setOpen(true)); });
+    // (v44) ONE slow opening timeline for both leaves + the opening sound (gateopen.js)
+    const gate = createGateOpening({ handles, audio, events, x: W, y: 1.5, z: 0 });
+
+    // the ending: the gate opens by itself (slowly, with its sound) and stays open
+    events.on("outro-open-gate", () => { if (!gate.open()) handles.forEach((hd) => hd.setOpen(true)); });
 
     let gateHits = 0;
 
@@ -1869,14 +2471,17 @@ function buildGate(R, rng) {
     // Heaven Hostel stays locked until Ramu's story is over.
     const lockedIn = () => inventory.flag("gate_locked_in");
 
-    frameHooks.push(() => {
+    frameHooks.push((t, dt) => {
+
+        gate.tick(dt);
 
         // the chain: on while the gate is whole, off once smashed, wound on again when it locks you in
         if (leaves.chainG) leaves.chainG.visible = !inventory.flag("gate_broken") || (lockedIn() && !handles[0].isOpen);
 
         if (leaves.brokenG) leaves.brokenG.visible = inventory.flag("gate_broken");
 
-        if (lockedIn() || !inventory.flag("gate_broken") || !handles[0].isOpen) return;
+        // (the trap waits until the slow opening is over)
+        if (lockedIn() || !inventory.flag("gate_broken") || !handles[0].isOpen || gate.active) return;
 
         const p = getPlayer();
 
@@ -1939,19 +2544,17 @@ function buildGate(R, rng) {
             return;
         }
 
-        const next = !handles[0].isOpen;
+        // (v44) no new action while a leaf is still moving (opening, or swinging shut): it can never be restarted or jump back
+        if (gate.moving()) return;
 
-        handles.forEach((hd) => hd.setOpen(next));
+        const next = !handles[0].isOpen;
 
         if (next) {
 
-            events.emit("gate");
-
-            // slow, rusty, heavy
-            audio.play("creak_1", { vol: 1.0, send: 0.5 });
-
-            setTimeout(() => audio.play("creak_3", { vol: 0.7, send: 0.5 }), 900);
+            // the slow heavy opening: one timeline moves both leaves and plays the sound once
+            if (gate.open()) events.emit("gate");
         }
+        else handles.forEach((hd) => hd.setOpen(false));
     };
 
     leaves.forEach((lf) => {
@@ -1960,6 +2563,7 @@ function buildGate(R, rng) {
             !inventory.flag("gate_broken")
                 ? (inventory.has("gate_stone") ? "Press E - Smash the lock with the stone" : "Press E - The gate is chained shut")
                 : lockedIn() ? "The gate is locked"
+                : gate.moving() ? "The gate is moving ..."
                 : "Press E - " + (handles[0].isOpen ? "Close" : "Open") + " the gate";
 
         lf.trig.userData.interact = toggleAll;
@@ -2023,7 +2627,12 @@ function buildGround(scene) {
     const H = ENTRANCE;
 
     quad(-450, H.x0, -450, 450);
-    quad(H.x1, 450, -450, 450);
+        // (v55) the garden in the middle of the building is a pit: no ground plane over it
+    const PT = { x0: VOID.x0, x1: VOID.x1, z0: VOID.z0, z1: VOID.z1 };
+    quad(H.x1, PT.x0, -450, 450);
+    quad(PT.x1, 450, -450, 450);
+    quad(PT.x0, PT.x1, -450, PT.z0);
+    quad(PT.x0, PT.x1, PT.z1, 450);
     quad(H.x0, H.x1, -450, H.z0);
     quad(H.x0, H.x1, H.z1, 450);
 
@@ -2044,7 +2653,10 @@ function buildGround(scene) {
         new THREE.MeshStandardMaterial({
             map: rt || null,
             color: rt ? 0xffffff : 0x2c2820,
-            roughness: 1,
+            // (v32) damp road: a little sheen that mirrors the sky, the moon and the lamps
+            roughness: 0.62,
+            envMap: wetEnvTex() || null,
+            envMapIntensity: 1.3,
             emissive: 0x0a0c10,
             emissiveMap: rt || null,
             emissiveIntensity: 0.45
@@ -2076,7 +2688,7 @@ function buildProps(R, rng) {
     const m = M();
 
     // puddles on the road
-    for (const [px, pz, s] of [[34, 1.2, 1.8], [41, -1.5, 2.4], [50, 1.0, 2.0], [23, -1.1, 1.5]]) {
+    for (const [px, pz, s] of [[34, 1.2, 1.8], [41, -1.5, 2.4], [50, 1.0, 2.0], [23, -1.1, 1.5], [29.8, -0.9, 1.5], [24.8, 1.0, 1.3], [20.6, -1.1, 1.2]]) {
 
         R._m(U.pln, e.puddle, s, s * 0.6, 1, px, 0.012, pz, { rx: -Math.PI / 2 });
     }
@@ -2132,7 +2744,7 @@ function buildProps(R, rng) {
     // old well
     {
         const wx = -10;
-        const wz = -21;
+        const wz = -21 - DZ;      // (v55) the north wing moved north: the well is in the new north part of the yard
 
         R.cyl(e.stone, 1.6, 0.9, wx, 0, wz);
 
@@ -2152,7 +2764,7 @@ function buildProps(R, rng) {
     // swing hanging from a dead tree
     {
         const tx = 14;
-        const tz = -21;
+        const tz = -21 - DZ;      // (v55) the swing too
 
         const sw = new THREE.Group();
 
@@ -2345,8 +2957,8 @@ function buildProps(R, rng) {
 
     // scarecrow in the garden
     {
-        const sx = -15;
-        const sz = 17;
+        const sx = -21;
+        const sz = 33;           // (v54) was at the south-west corner of the old yard: that is the building now
 
         R.box(e.wood, 0.1, 2.3, 0.1, sx, 0, sz);
 
@@ -2618,7 +3230,7 @@ function buildKitchenExtras(R, scene, cs, interaction) {
         const pivot = new THREE.Group();
         pivot.position.set(15.1, 0, Z0);
         G.add(pivot);
-        const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.1, 0.1), getDoorMaterial());
+        const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.1, 0.1), getLegacyDoorMaterial());
         door.position.set(-0.6, 1.05, 0);
         pivot.add(door);
         const knobM = std(0x9a7a3a, { metalness: 0.7, roughness: 0.4 });
@@ -2999,17 +3611,15 @@ function buildGrass(R, rng) {
     const e = E();
 
     // tufts of dead grass, away from the road and the porch
-    for (let i = 0; i < 1250; i++) {
-
+    for (let i = 0; i < 1600; i++) {
         const x = -26 + rng() * 52;
-        const z = -26 + rng() * 52;
-
+        const z = -26 - DZ + rng() * (52 + 2 * DZ);        // (v55) the compound is longer to the north and south
         // keep the path to the door and the building clear
-        if (Math.abs(x) < 15.8 && Math.abs(z) < 15.8) continue;
+        if (Math.abs(x) < 15.8 && z > -15.8 - DZ && z < 15.8 + DZ) continue;
 
 if (x > 15 && Math.abs(z) < 2.4) continue;
         // (v24) no grass inside the kitchen, and the graveyard stays neat (no tall grass between the graves)
-        if (x > 10.3 && x < 18.7 && z > 16.8 && z < 23.2) continue;
+        if (x > 16.8 && x < 25.2 && z > 16.8 && z < 23.2) continue;      // (v54) the kitchen moved 6.5 m east
         if (x > -26 && x < -16.5 && z > -18 && z < 8 && rng() < 0.85) continue;
         const s = 0.5 + rng() * 0.7;
 
@@ -3030,8 +3640,10 @@ function buildForest(R, rng) {
     //  graveyard (x -26..-16, z -18..8) and the porch)
     const inner = [
         [-23, -22], [-24, 14], [-22, 22], [-6, -24], [6, -25],
-        [20, -22], [24, -12], [23, 13], [20, 23], [8, 24],
-        [-8, 24], [-23, -12], [-1, 22], [2, -23]
+        [20, -22], [24, -12], [23, 13], [22, 32], [8, 37],
+        [-8, 37], [-23, -12], [-1, 36], [2, -23],
+        // (v54) trees in the new south part of the compound
+        [-22, 35], [-12, 40], [14, 40]
     ];
 
     for (const [tx, tz] of inner) {
@@ -3063,7 +3675,7 @@ function buildForest(R, rng) {
         // keep the dirt road open
         if (tx > 24 && Math.abs(tz) < 6) continue;
 
-        if (Math.max(Math.abs(tx), Math.abs(tz)) < 30) continue;
+        if (Math.abs(tx) < 30 && tz > WALL_N - 3 && tz < WALL_S + 3) continue;      // (v54) keep the forest outside the longer compound
 
         deadTree(R, tx, tz, rng, 1.0 + rng() * 0.5, true, 1);
 
@@ -3104,8 +3716,310 @@ function buildMist(scene) {
             phase: rng() * 6
         });
     }
+
+    // (v32) low ground fog inside the compound, along the wall and over the garden;
+    // never over the path to the door, so doors and paths stay readable
+    const r2 = mulberry32(777);
+
+    const want = IS_PHONE ? 6 : 10;
+
+    for (let i = 0, tries = 0; i < want && tries < 200; tries++) {
+
+        const x0 = (r2() - 0.5) * 48, z0 = (r2() - 0.5) * 48;
+
+        if (Math.max(Math.abs(x0), Math.abs(z0)) < 17.5) continue;
+
+        if (x0 > 10 && Math.abs(z0) < 7.5) continue;
+
+        const size = 11 + r2() * 6;
+
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), e.fogLow);
+
+        mesh.rotation.x = -Math.PI / 2;
+
+        mesh.position.set(x0, 0.25 + r2() * 0.45, z0);
+
+        mesh.userData.noCollide = true;
+
+        scene.add(mesh);
+
+        anim.mist.push({ mesh, x0, z0, speed: 0.04 + r2() * 0.05, range: 1.5 + r2() * 1.5, phase: r2() * 6 });
+
+        i++;
+    }
 }
 
+
+
+// ======================================================
+// (v32) NIGHT LOOK
+//   - cool blue moonlight on the building (it fades away when you are indoors)
+//   - warm amber light round the entrance (a real light on computers, a soft glow on phones)
+//   - a very faint amber lamp behind a few windows
+//   - baked soft shadows: under the cornices, beside the corner stones, at the foot of the walls,
+//     at the foot of the porch pillars
+//   - the wet road and the puddles mirror the sky, the moon and the porch lamps (see E().puddle)
+//   Everything here is cheap: flat soft meshes and at most two real lights, so it runs the same on a phone.
+//   Nothing in it is part of the collision, the light-of-sight or the navigation of the game.
+// ======================================================
+const NIGHT = { moon: null, moonI: 0, entrance: null, entI: 0, k: 1, windows: [], lamps: [], lampBulb: null };
+
+// a flat soft quad: a -> b is the edge where it is darkest, c -> d the edge where it fades out
+class ShadeBatch {
+
+    constructor() { this.p = []; this.uv = []; this.i = []; }
+
+    add(a, b, c, d) {
+
+        const n = this.p.length / 3;
+
+        this.p.push(...a, ...b, ...c, ...d);
+
+        this.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+
+        this.i.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
+
+    flush(scene, mat) {
+
+        const g = new THREE.BufferGeometry();
+
+        g.setAttribute("position", new THREE.Float32BufferAttribute(this.p, 3));
+
+        g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+
+        g.setIndex(this.i);
+
+        const m = new THREE.Mesh(g, mat);
+
+        m.frustumCulled = false;
+
+        m.renderOrder = 2;
+
+        scene.add(m);
+
+        return m;
+    }
+}
+
+function buildNightLook(scene) {
+
+    const e = E();
+
+    const S = 15.25;
+
+    // ---------------- cool blue moonlight ----------------
+    // It comes from the north-east, so the north wall and the front (east) wall catch it and the cornices,
+    // pillars and corner stones are shaded on their other sides.  A real light with no shadow maps.
+    const moon = new THREE.DirectionalLight(0x8fa5d0, IS_PHONE ? 2.1 : 2.5);
+
+    moon.position.set(45, 55, -45);
+
+    scene.add(moon);
+
+    NIGHT.moon = moon;
+
+    NIGHT.moonI = moon.intensity;
+
+    // ---------------- warm amber entrance light ----------------
+    if (!IS_PHONE) {
+
+        const l = new THREE.PointLight(0xD69A45, 5, 13, 2);
+
+        l.position.set(17.2, 2.7, -0.4);
+
+        scene.add(l);
+
+        NIGHT.entrance = l;
+
+        NIGHT.entI = 5;
+    }
+
+    // the glow of the lamp that still burns (the other one is dead): follows the real lamp's flicker
+    NIGHT.lampBulb = anim.bulbs.find((b) => !b.dead && b.pos && Math.abs(b.pos.x - 17.85) < 0.3 && Math.abs(b.pos.z + 2.1) < 0.3) || null;
+
+    const amber = new THREE.Color(PAL.amber);
+
+    const sprite = (size, op, x, y, z) => {
+
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: discTex() || null, color: amber, transparent: true, opacity: op,
+            depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+        }));
+
+        s.scale.set(size, size, 1);
+
+        s.position.set(x, y, z);
+
+        scene.add(s);
+
+        NIGHT.lamps.push({ mat: s.material, base: op });
+    };
+
+    sprite(1.8, 0.5, 17.85, 2.95, -2.1);
+
+    sprite(5.2, 0.1, 17.85, 2.95, -2.1);
+
+    const pool = (w, h, op, x, y, z, rx, ry) => {
+
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
+            map: discTex() || null, color: amber, transparent: true, opacity: op,
+            depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide
+        }));
+
+        m.position.set(x, y, z);
+
+        m.rotation.set(rx, ry, 0);
+
+        m.renderOrder = 3;
+
+        scene.add(m);
+
+        NIGHT.lamps.push({ mat: m.material, base: op });
+    };
+
+    // light on the porch floor, on the road in front of the steps and on the wall beside the door
+    pool(6.5, 6.5, 0.2, 17.6, 0.06, -1.0, -Math.PI / 2, 0);
+
+    pool(7.5, 7.5, 0.08, 21.8, 0.04, -0.4, -Math.PI / 2, 0);
+
+    pool(4.4, 3.6, 0.13, S + 0.03, 2.3, -1.9, 0, Math.PI / 2);
+
+    // ---------------- baked soft shadows ----------------
+    const B = new ShadeBatch();
+
+    const gy = 0.02;
+
+    // ground: a soft dark band all round the foot of the building (the porch and the door stay free)
+    const gstrip = (x0, z0, x1, z1, nx, nz, d) =>
+        B.add([x0, gy, z0], [x1, gy, z1], [x1 + nx * d, gy, z1 + nz * d], [x0 + nx * d, gy, z0 + nz * d]);
+
+    const F = S + 0.35;
+
+    gstrip(-F, -F, F, -F, 0, -1, 1.6);
+
+    gstrip(-F, F + DZ, F, F + DZ, 0, 1, 1.6);
+
+    gstrip(-F, -F, -F, F + DZ, -1, 0, 1.6);
+
+    gstrip(F, -F, F, -2.7, 1, 0, 1.6);
+
+    gstrip(F, 2.7, F, F + DZ, 1, 0, 1.6);
+
+    // the wall faces: [x0, z0, x1, z1, nx, nz]; the east face leaves the doorway free
+    const FACES = [
+        [-14.75, -S, 14.75, -S, 0, -1],
+        [-14.75, S + DZ, 14.75, S + DZ, 0, 1],
+        [-S, -14.75, -S, 14.75 + DZ, -1, 0],
+        [S, -14.75, S, -1.3, 1, 0],
+        [S, 1.3, S, 14.75 + DZ, 1, 0]
+    ];
+
+    const off = 0.012;
+
+    // a vertical strip on a wall: dark along yBase, fading over hgt (negative = downwards)
+    const wstrip = (f, yBase, hgt) =>
+        B.add(
+            [f[0] + f[4] * off, yBase, f[1] + f[5] * off], [f[2] + f[4] * off, yBase, f[3] + f[5] * off],
+            [f[2] + f[4] * off, yBase + hgt, f[3] + f[5] * off], [f[0] + f[4] * off, yBase + hgt, f[1] + f[5] * off]
+        );
+
+    // under every cornice band (the west side above the roof gate is left out)
+    for (const y of [3.78, 7.78, 11.78]) {
+
+        FACES.forEach((f, i) => { if (y > 11 && i === 2) return; wstrip(f, y, -0.8); });
+    }
+
+    // above the plinth
+    FACES.forEach((f) => wstrip(f, 0.9, 0.9));
+
+    // beside the corner stones (the wall is darker where it turns into the corner)
+    const side = (cx, cz, dx, dz, nx, nz) =>
+        B.add(
+            [cx + nx * off, 0.9, cz + nz * off], [cx + nx * off, 13.4, cz + nz * off],
+            [cx + dx * 1.0 + nx * off, 13.4, cz + dz * 1.0 + nz * off], [cx + dx * 1.0 + nx * off, 0.9, cz + dz * 1.0 + nz * off]
+        );
+
+    for (const s of [-1, 1]) {
+
+        side(-14.75, s > 0 ? S + DZ : -S, 1, 0, 0, s);          // north / south faces, west corner
+        side(14.75, s > 0 ? S + DZ : -S, -1, 0, 0, s);          // north / south faces, east corner
+        side(s * S, -14.75, 0, 1, s, 0);          // east / west faces, north corner
+        side(s * S, 14.75 + DZ, 0, -1, s, 0);          // east / west faces, south corner
+    }
+
+    // the compound wall: a dark band at its foot, inside and outside (the gate opening stays free)
+    const W = WALL, wf = W + 0.3, wfS = WALL_S + 0.3;      // (v54) the south wall is further away
+    for (const sgn of [-1, 1]) {
+        const zo = sgn > 0 ? wfS : -wfS;
+        const zi = sgn > 0 ? wfS - 0.6 : -(wfS - 0.6);
+        gstrip(-wf, zo, wf, zo, 0, sgn, 1.3);                 // north / south, outside
+        gstrip(-wf + 0.6, zi, wf - 0.6, zi, 0, -sgn, 1.3);   // inside
+    }
+    gstrip(-wf, -wfS, -wf, wfS, -1, 0, 1.3);
+    gstrip(-wf + 0.6, -wfS + 0.6, -wf + 0.6, wfS - 0.6, 1, 0, 1.3);
+    for (const [z0, z1] of [[-wfS, -2.5], [2.5, wfS]]) {
+
+        gstrip(wf, z0, wf, z1, 1, 0, 1.3);
+
+        gstrip(wf - 0.6, z0, wf - 0.6, z1, -1, 0, 1.3);
+    }
+
+    B.flush(scene, e.shade);
+
+    // soft dark pools at the foot of the porch pillars
+    for (const cz of [-2.1, 2.1]) {
+
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7), e.shadeDisc);
+
+        m.rotation.x = -Math.PI / 2;
+
+        m.position.set(18.2, 0.05, cz);
+
+        m.renderOrder = 2;
+
+        scene.add(m);
+    }
+
+    // ---------------- every frame ----------------
+    frameHooks.push((t, dt) => {
+
+        const p = getPlayer();
+
+        let out = 1;
+
+        if (p && p.pos) {
+
+            const z = zoneOf(p.pos);
+
+            out = (z === "Y" || z === "T" || z === "T-R") ? 1 : 0;
+        }
+
+        // moonlight and the entrance light belong to the outside: they fade away when you go in
+        NIGHT.k += (out - NIGHT.k) * Math.min(1, dt * 2.5);
+
+        const k = NIGHT.k;
+
+        if (NIGHT.moon) NIGHT.moon.intensity = NIGHT.moonI * k;
+
+        // the lamp that still burns flickers; the light near the ghost stutters with the real bulb
+        const fl = 0.55 + 0.45 * (NIGHT.lampBulb ? NIGHT.lampBulb.lvl : 1);
+
+        if (NIGHT.entrance) NIGHT.entrance.intensity = NIGHT.entI * fl * k;
+
+        for (const l of NIGHT.lamps) l.mat.opacity = l.base * fl * (0.25 + 0.75 * k);
+
+        // the faint window lamps: a slow breathing, now and then a flicker
+        for (const w of NIGHT.windows) {
+
+            let f = 0.85 + 0.15 * Math.sin(t * 0.7 + w.ph);
+
+            if (w.flick && Math.sin(t * 0.31 + w.ph * 3) > 0.93) f *= 0.35;
+
+            w.mat.opacity = w.base * f;
+        }
+    });
+}
 
 // ======================================================
 // BUILD EVERYTHING OUTSIDE
@@ -3139,14 +4053,28 @@ buildPorch(R, rng);
 
     buildProps(R, rng);
 
-    buildKitchen(R, rng);
-    buildKitchenExtras(R, scene, collisionSystem, interaction);
+    // (v54) the kitchen hut moved 6.5 m east: the building reaches further south now and covers its old place.
+    // Everything of it is built inside two groups that carry the offset (the builder's group and a plain group for the doors).
+    {
+        const KD = 6.5;
+        const KR = newBuilder(ctx, KD, 0, 0);
+        const KS = new THREE.Group();
+        KS.position.set(KD, 0, 0);
+        scene.add(KS);
+        buildKitchen(KR, rng);
+        buildKitchenExtras(KR, KS, collisionSystem, interaction);
+        KS.updateMatrixWorld(true);
+        KR.finish();
+    }
 
     buildOutsideGate(R, rng);
 
     buildGraveyard(R, rng);
 
     R.finish();
+
+    // (v32) moonlight, entrance light, soft baked shadows (after finish: the lamp's position is known then)
+    buildNightLook(scene);
 
     // grass and the forest are merged separately so the quality
     // setting can switch them off on slow computers

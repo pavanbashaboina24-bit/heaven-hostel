@@ -397,7 +397,7 @@ export function buildMystery(scene, cs, interaction) {
 
     R.box(wood, 0.05, 0.5, 0.05, -hx + 0.5, 0, bz - 1.2);
 
-    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xffe0a0 });
+    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xb4bfcc });
 
     R.cyl(iron, 0.14, 0.03, -hx + 0.35, 0.54, bz - 1.35);
 
@@ -568,8 +568,8 @@ export function buildMystery(scene, cs, interaction) {
         R.box(std(0xd8a888), 0.28, 1.35, 0.06, wx + 0.78, 1.0, hz - 0.1);
     }
 
-    // a string of small warm lights along the south wall
-    const fairy = new THREE.MeshBasicMaterial({ color: 0xffe6a8 });
+    // a string of small cold lights along the south wall
+    const fairy = new THREE.MeshBasicMaterial({ color: 0xb4bfcc });
 
     for (let i = 0; i < 24; i++) {
 
@@ -640,16 +640,16 @@ export function buildMystery(scene, cs, interaction) {
 
     interaction.add(gTrig);
 
-    // ------------------------------------------------ warm light: steady bulbs + soft lamps (no flicker, ever)
-    bulb(R, 0, 0, false, "M", { y: 2.9, top: 3.3, color: 0xffe8c0, light: 0xffdca0, steady: true });
+    // ------------------------------------------------ (v35) cold grey light: steady bulbs + soft lamps (no flicker, ever)
+    bulb(R, 0, 0, false, "M", { y: 2.9, top: 3.3, color: 0xb4bfcc, light: 0xa4b4c8, steady: true });
 
-    bulb(R, bx + 1.2, bz + 1.0, false, "M", { y: 1.2, top: 3.3, color: 0xffd8a0, light: 0xffc890, steady: true });
+    bulb(R, bx + 1.2, bz + 1.0, false, "M", { y: 1.2, top: 3.3, color: 0xb4bfcc, light: 0xa4b4c8, steady: true });
 
     const roomLights = [];
 
     const warm = (x, y, z, inten, dist) => {
 
-        const l = new THREE.PointLight(0xffdca8, 0, dist, 2);
+        const l = new THREE.PointLight(0xa8b6c8, 0, dist, 2);
 
         l.position.set(ROOM.x + x, ROOM.y + y, ROOM.z + z);
 
@@ -971,13 +971,13 @@ export function addGraveEntrance(R, cover) {
     // lights on the way down (steady, warm)
     bulb(R, ax, -6.6, false, "Y", { y: 1.6, top: 2.55, color: 0xffc070, light: 0xffaa55 });
 
-    bulb(R, ax, -7.4, false, "M", { y: 0.6, top: 2.55, color: 0xffd8a0, light: 0xffc880, steady: true });
+    bulb(R, ax, -7.4, false, "M", { y: 0.6, top: 2.55, color: 0xb4bfcc, light: 0xa4b4c8, steady: true });
 
-    bulb(R, -20.9, -9.2, false, "M", { y: -1.3, top: -0.3, color: 0xffd8a0, light: 0xffc880, steady: true });
+    bulb(R, -20.9, -9.2, false, "M", { y: -1.3, top: -0.3, color: 0xb4bfcc, light: 0xa4b4c8, steady: true });
 
-    bulb(R, bx, -6.3, false, "M", { y: -1.6, top: -0.3, color: 0xffd8a0, light: 0xffc880, steady: true });
+    bulb(R, bx, -6.3, false, "M", { y: -1.6, top: -0.3, color: 0xb4bfcc, light: 0xa4b4c8, steady: true });
 
-    bulb(R, bx, -3.6, false, "M", { y: -3.4, top: -0.3, color: 0xffd8a0, light: 0xffc880, steady: true });
+    bulb(R, bx, -3.6, false, "M", { y: -3.4, top: -0.3, color: 0xb4bfcc, light: 0xa4b4c8, steady: true });
 
     // ---------- (v23) the entrance is a flat CELLAR DOOR lying in the ground: two heavy plank leaves with iron straps ----------
     const hood = new THREE.Group();

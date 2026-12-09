@@ -22,6 +22,7 @@ import { audio } from "./audio.js";
 import { inventory } from "./inventory.js";
 import { closePuzzle } from "./puzzles.js";
 import { showControlsHint } from "./controlshint.js";
+import { initHint } from "./hint.js";
 import { story } from "./story.js";
 import { locks } from "./locks.js";
 import { ensureKeySpot } from "./yard.js";
@@ -266,6 +267,26 @@ function enterMenuMode() {
     if (state.session) freezeTimers(true);
 }
 
+// (v29) the HINT button / H key: an advertisement, then you can ask the game questions (hint.js)
+initHint({
+    canOpen: () => state.mode === "playing" && !ghosts.cinematic && !ghosts.kill && !ghosts.dead && !inventory.reading,
+    onOpen: () => {
+        state.mode = "hint";
+        for (const k in player.keys) player.keys[k] = false;
+        interactionSystem.hide();
+        audio.setGameMute(true);
+        freezeTimers(true);
+        try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { /* ignore */ }
+        return true;
+    },
+    onClose: () => {
+        state.mode = "playing";
+        for (const k in player.keys) player.keys[k] = false;
+        audio.setGameMute(false);
+        freezeTimers(false);
+        lockPointer();
+    }
+});
 document.addEventListener("pointerlockchange", () => {
 
     if (IS_TOUCH) return;

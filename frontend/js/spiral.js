@@ -659,9 +659,9 @@ export function buildSpiral(scene, cs, interaction) {
     sceneBox(stoneM, 0.7, 0.05, DW_, DX, DY + 0.025, CZ);
 
     // a little lamp above that does not quite work
-const lampBulb = sceneBox(new THREE.MeshBasicMaterial({ color: 0xffb060 }), 0.12, 0.16, 0.12, DX, DY + DH_ + 0.7, jB + PIL / 2);
+const lampBulb = sceneBox(new THREE.MeshBasicMaterial({ color: 0xb4bfcc }), 0.12, 0.16, 0.12, DX, DY + DH_ + 0.7, jB + PIL / 2);
 
-    const lampLight = new THREE.PointLight(0xff9a50, 0, 7, 2);
+    const lampLight = new THREE.PointLight(0xa4b4c8, 0, 7, 2);
 
 lampLight.position.set(DX + 0.2, DY + DH_ + 0.6, jB + PIL / 2);
 
@@ -885,4 +885,4 @@ lampLight.position.set(DX + 0.2, DY + DH_ + 0.6, jB + PIL / 2);
     events.on("ghost-opens-spiral-door", () => { if (inventory.flag("terrace_door_unlocked") && !doorNow) swingDoor(true); });
 
     sync();
-}
+}

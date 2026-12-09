@@ -18,6 +18,7 @@ import { getPlayer } from "./haunted.js";
 // ======================================================
 
 const S = 15.25;                       // outer face of the walls
+import { DZ } from "./layout.js";
 const WX = [-11.6, -4.6, 4.6, 11.6];   // window centres
 
 let seed = 9137;
@@ -189,7 +190,7 @@ const SIDES = {
 // point on a wall: along = coordinate along the wall, out = distance outward
 function onWall(side, along, y, out) {
     const d = SIDES[side];
-    if (d.nz) return { x: along, y, z: d.nz * (S + out) };
+    if (d.nz) return { x: along, y, z: d.nz > 0 ? S + DZ + out : -(S + DZ + out) };      // (v55) both walls are DZ metres further out
     return { x: d.nx * (S + out), y, z: along };
 }
 
@@ -216,8 +217,10 @@ export function buildHorror(R, rng, mats, anim) {
         const hasWindows = side !== "w";
 
         // soot under the roof line + damp rising from the ground
-        place(soot, 30, 2.6, side, 0, 12.0, 0.05);
-        place(damp, 30, 2.4, side, 0, 1.15, 0.05);
+        // (v54) the west wall is 45 m long now
+        const wl = side === "w" ? 30 + 2 * DZ : 30, wm = 0;
+        place(soot, wl, 2.6, side, wm, 12.0, 0.05);
+        place(damp, wl, 2.4, side, wm, 1.15, 0.05);
 
                 for (const fy of hasWindows ? [0, 4, 8] : []) {
             for (const x of WX) {
@@ -742,7 +745,7 @@ function buildHorrorMore(R, rng, mats, anim) {
             const cam = pl.camera;
 
             const outside = !(Math.abs(cam.position.x) < 15.5 &&
-                              Math.abs(cam.position.z) < 15.5);
+                              Math.abs(cam.position.z) < 21);
 
             if (!outside) {
                 W.op += (0 - W.op) * Math.min(1, dt * 4);

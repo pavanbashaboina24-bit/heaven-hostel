@@ -622,23 +622,23 @@ class Story {
     intro(onStart) {
 
         this.pages([
-            { img: "story_title.jpg", title: "HEAVEN HOSTEL", fx: ["fog", "dust", "flicker", "zoom"],
+            { img: "story_title.png", title: "HEAVEN HOSTEL", fx: ["fog", "dust", "flicker", "zoom"],
               text: "A boys' hostel on a hill, at the edge of a quiet town." },
-            { img: "story_village.jpg", fx: ["dust", "zoom"], card: { kind: "polaroid", img: "story_boy.jpg", caption: "Ramu, age 14", side: "l" },
+            { img: "story_village.png", fx: ["dust", "zoom"], card: { kind: "polaroid", img: "story_boy.png", caption: "Ramu, age 14", side: "l" },
               text: "A boy named Ramu lived here.\n\nTop of his class. Quiet. Always the first one awake, always the last to sleep." },
             { img: "story_room.jpg", fx: ["flicker", "dust", "shake"], card: { kind: "news", head: "Boy, 14, found dead in hostel room 204", sub: "Police say the door was locked from the inside.", red: "\"He wrote something before he died.\"", side: "r" },
               text: "One night, he died in Room 204.\nThey say he took his own life.\n\nIt all started in that room." },
-            { img: "story_empty.jpg", fx: ["fog", "eyes", "flicker"],
+            { img: "story_empty.png", fx: ["fog", "eyes", "flicker"],
               text: "After that, crying was heard in the empty room.\n\nA week later, students began to go missing." },
-            { img: "story_ghost_walk.jpg", fx: ["flash", "blood", "fog"], card: { kind: "poster", head: "MISSING", sub: "STUDENTS OF HEAVEN HOSTEL", caption: "Last seen in the corridors. If you see a thin boy standing in the dark: do not follow him.", side: "l" },
+            { img: "story_ghost_walk.png", fx: ["flash", "blood", "fog"], card: { kind: "poster", head: "MISSING", sub: "STUDENTS OF HEAVEN HOSTEL", caption: "Last seen in the corridors. If you see a thin boy standing in the dark: do not follow him.", side: "l" },
               text: "Some of them saw a thin figure in the halls.\n\nWithin a month, the hostel was empty." },
-            { img: "story_gate.jpg", fx: ["fog", "dust", "zoom"],
+            { img: "story_gate.png", fx: ["fog", "dust", "zoom"],
               text: "They say Ramu still walks its halls.\n\nNobody knows why." },
-            { img: "story_empty.jpg", fx: ["fog", "eyes", "flicker", "dust"],
+            { img: "story_empty.png", fx: ["fog", "eyes", "flicker", "dust"],
               text: "His mind never came back from that night.\n\nSo every time the gate opens, he sees a shape in the dark and thinks:\nmy friends have come back." },
-            { img: "story_ghost_walk.jpg", fx: ["flash", "blood", "fog", "shake"],
+            { img: "story_ghost_walk.png", fx: ["flash", "blood", "fog", "shake"],
               text: "He runs to them, smiling, calling their names.\n\nBut they are strangers, and he does not understand.\nWhen they scream and run, he thinks they are laughing at him again...\n\nAnd he kills everyone who walks in through that gate." },
-            { img: "story_night.jpg", title: "YOU CAME TO FIND OUT", fx: ["flicker", "eyes", "flash", "dust"],
+            { img: "story_night.png", title: "YOU CAME TO FIND OUT", fx: ["flicker", "eyes", "flash", "dust"],
               text: "Find his notes. Solve his puzzles.\nLearn the truth, and give him back what he lost." }
         ], { last: "Enter  -  begin", skip: true, onDone: () => { if (onStart) onStart(); } });
     }
@@ -729,14 +729,8 @@ inventory.openReader({ title: clue.title, text: clue.text, mode: "view" });   //
             inventory.setFlag("story3_shown");
 
             // chapter 2 is complete: a short cinematic first (cinematic.js), then the story pages
-            this.busy = true;
-
-            chapter2Cinematic(() => {
-
-                this.busy = false;
-
-                this.pages(STORY3, { last: "Enter  -  chapter 3", onDone: () => this.refresh() });
-            });
+// (v29) NO animation after the 6th puzzle any more. What it told is stored for the HINT (hint.js): ask it.
+            this.refresh();
         }
         else if (job === "story4") {
 
@@ -755,7 +749,7 @@ inventory.openReader({ title: clue.title, text: clue.text, mode: "view" });   //
         else if (job === "wish") {
 
             this.pages([{
-                img: "story_wish.jpg", title: "HIS LAST WISH",
+                img: "story_wish.png", title: "HIS LAST WISH",
                 text: "Ramu had one wish left.\n\nA letter he never sent, stitched into the seat of the swing under the dead tree.\n\nTake the rusty blade. Go out to the yard."
             }], { last: "Enter  -  go", onDone: () => { this.refresh(); inventory.say("The swing under the dead tree... in the yard.", 5); } });
         }
@@ -787,15 +781,15 @@ inventory.openReader({ title: clue.title, text: clue.text, mode: "view" });   //
     outroPictures() {
 
         this.pages([
-            { img: "outro_gate.jpg", fx: ["dust", "fog", "zoom"],
+            { img: "outro_gate.png", fx: ["dust", "fog", "zoom"],
               text: "In the cold light of morning, a girl comes up the road to the old gate.\n\nOn a flat stone lies a letter, written in a boy's careful hand.\nIt is addressed to her mother." },
-            { img: "outro_home_walk.jpg", fx: ["dust", "zoom"],
+            { img: "outro_home_walk.png", fx: ["dust", "zoom"],
               text: "She does not wait.\n\nShe holds the letter to her chest and runs the whole way home, to the village under the tamarind tree." },
-            { img: "outro_read.jpg", fx: ["dust", "fog"],
+            { img: "outro_read.png", fx: ["dust", "fog"],
               text: "In the little house at Kothapalli she reads it aloud, and her voice breaks.\n\n\"I am sorry I never told you how much it hurt. I loved you all. I was only too tired to say it.\"" },
-            { img: "outro_cry.jpg", fx: ["dust", "zoom"],
+            { img: "outro_cry.png", fx: ["dust", "zoom"],
               text: "Her mother covers her face. Her father cannot lift his head.\n\nFor the first time in many years, the whole family cries together.\n\nRamu was heard at last." },
-            { img: "story_village.jpg", title: "THE END", fx: ["dust", "zoom"],
+            { img: "story_village.png", title: "THE END", fx: ["dust", "zoom"],
               text: "Ramu is at peace, and his family finally know the truth.\n\nThank you for playing Heaven Hostel." }
         ], {
             last: "Enter  -  back to the menu",
@@ -810,7 +804,7 @@ inventory.openReader({ title: clue.title, text: clue.text, mode: "view" });   //
     theEnd() {
 
         this.pages([
-            { img: "story_village.jpg", title: "THE END", text: "Ramu is at peace, and his family finally know the truth.\n\nThank you for playing Heaven Hostel." }
+            { img: "story_village.png", title: "THE END", text: "Ramu is at peace, and his family finally know the truth.\n\nThank you for playing Heaven Hostel." }
         ], {
             last: "Enter  -  back to the menu",
             onDone: () => {

@@ -11,6 +11,7 @@ import { buildCellar }
 import {
     getWallMaterial,
     getFloorMaterial,
+    getTerraceMaterial,
     getDoorMaterial,
     applyBoxUV,
     furnishRooms,
@@ -38,6 +39,8 @@ import { decorateStairs } from "./stairdecor.js";
 import { buildTerrace } from "./terrace.js";
 import { buildSpiral, BRIDGE } from "./spiral.js";
 import { buildMystery } from "./mystery.js";
+import { DZ, DOOR_Z, SOUTH_DOOR_Z, BUILDING_Z0, BUILDING_Z1, VOID, PIT } from "./layout.js";
+import { buildCourtyard } from "./courtyard.js";
 
 
 // ======================================================
@@ -197,6 +200,17 @@ export function createFloor1(
     
 
 
+        // ==================================================
+    // (v54) THE COURTYARD GARDEN between the hall and the south rooms
+    // (garden, fences, path, trees, lamps, railings and columns on every floor)
+    // ==================================================
+
+    buildCourtyard(
+        scene,
+        collisionSystem,
+        interactionSystem
+    );
+
     // ==================================================
     // LIGHTS
     // ==================================================
@@ -261,40 +275,31 @@ function createFloor(
     floorHeight
 ) {
 
-    const geometry =
-        new THREE.BoxGeometry(
-            BUILDING_SIZE,
-            0.2,
-            BUILDING_SIZE
-        );
-    applyBoxUV(geometry, BUILDING_SIZE, 0.2, BUILDING_SIZE, 3);
+    // (v55) the ground floor is four slabs round the garden: the garden is a pit (PIT metres lower),
+    //       see courtyard.js.  Slab pieces: [centre x, centre z, width, depth]
+    const slabs = [
+        [0, (BUILDING_Z0 + VOID.z0) / 2, BUILDING_SIZE, VOID.z0 - BUILDING_Z0],
+        [0, (BUILDING_Z1 + VOID.z1) / 2, BUILDING_SIZE, BUILDING_Z1 - VOID.z1],
+        [(-15 + VOID.x0) / 2, 0, VOID.x0 + 15, VOID.z1 - VOID.z0],
+        [(15 + VOID.x1) / 2, 0, 15 - VOID.x1, VOID.z1 - VOID.z0]
+    ];
 
+    for (const [sx, sz, w, d] of slabs) {
 
-    const floor =
-        new THREE.Mesh(
-            geometry,
-            material
-        );
+        const geometry = new THREE.BoxGeometry(w, 0.2, d);
 
+        applyBoxUV(geometry, w, 0.2, d, 3);
 
-    floor.position.set(
-        0,
-        floorHeight - 0.1,
-        0
-    );
+        const floor = new THREE.Mesh(geometry, material);
 
+        floor.position.set(sx, floorHeight - 0.1, sz);
 
-    floor.userData.isFloor =
-        true;
+        floor.userData.isFloor = true;
 
+        floor.userData.floorHeight = floorHeight;
 
-    floor.userData.floorHeight =
-        floorHeight;
-
-
-    scene.add(
-        floor
-    );
+        scene.add(floor);
+    }
 }
 
 
@@ -382,98 +387,31 @@ function createUpperFloorSlab(
     floorHeight
 ) {
 
-    const material = getFloorMaterial();
+    // (v34) the terrace slab (y = 12) has its own weathered sandstone material, the floors below keep the tile one
+    const material = floorHeight >= 12 ? getTerraceMaterial() : getFloorMaterial();
 
 
     // ==================================================
-    // NORTH ROOM AREA
+    // (v55) THE FLOOR: the two wings, the two walkways, and the ends.
+    // The hole in the middle (VOID) is the garden: open to the sky.
     // ==================================================
 
-    createFloorSection(
-        scene,
-        material,
+    // the north and south wings (the rooms)   z +-(9.5 .. 20.5)
+    for (const sz of [-1, 1]) {
+        createFloorSection(scene, material, 0, 30, BUILDING_Z1 - DOOR_Z, sz * (DOOR_Z + BUILDING_Z1) / 2, floorHeight);
+        // the walkway in front of the doors   z +-(6.25 .. 9.5)
+        createFloorSection(scene, material, 0, 30, DOOR_Z - VOID.z1, sz * (DOOR_Z + VOID.z1) / 2, floorHeight);
+    }
 
-        0,
-        30,
-
-        11,
-        -9.5,
-
-        floorHeight
-    );
-
-
-    // ==================================================
-    // SOUTH ROOM AREA
-    // ==================================================
-
-    createFloorSection(
-        scene,
-        material,
-
-        0,
-        30,
-
-        11,
-        9.5,
-
-        floorHeight
-    );
-
-
-    // ==================================================
-    // HALL LEFT OUTER STRIP
-    // ==================================================
-
-    createFloorSection(
-        scene,
-        material,
-
-        -14.75,
-        0.5,
-
-        8,
-        0,
-
-        floorHeight
-    );
-
-
-    // ==================================================
-    // HALL CENTER
-    // ==================================================
-
-    createFloorSection(
-        scene,
-        material,
-
-        0,
-        23,
-
-        8,
-        0,
-
-        floorHeight
-    );
-
-
-    // ==================================================
-    // HALL RIGHT OUTER STRIP
-    // ==================================================
-
-    createFloorSection(
-        scene,
-        material,
-
-        14.75,
-        0.5,
-
-        8,
-        0,
-
-        floorHeight
-    );
-
+    // the outer strips of the stair blocks (x +-14.75) and the two ends of the garden (x +-(9.9 .. 11.5))
+    for (const sx of [-1, 1]) {
+        createFloorSection(scene, material, sx * 14.75, 0.5, VOID.z1 * 2, 0, floorHeight);
+        createFloorSection(scene, material, sx * (VOID.x1 + 11.5) / 2, 11.5 - VOID.x1, VOID.z1 * 2, 0, floorHeight);
+        // the solid corners of the stair blocks   z +-(4 .. 6.25)
+        for (const sz of [-1, 1]) {
+            createFloorSection(scene, material, sx * 13, 3.0, VOID.z1 - 4, sz * (4 + VOID.z1) / 2, floorHeight);
+        }
+    }
 
     // ==================================================
     // LANDINGS NEXT TO THE STAIRS
@@ -592,35 +530,21 @@ function createOuterWalls(
     // NORTH
     // ==================================================
 
-    createWallWithWindows(scene, collisionSystem, material, floorHeight, -15);
+    createWallWithWindows(scene, collisionSystem, material, floorHeight, BUILDING_Z0);
 
 
     // ==================================================
     // SOUTH
     // ==================================================
 
-    createWallWithWindows(scene, collisionSystem, material, floorHeight, 15);
+    createWallWithWindows(scene, collisionSystem, material, floorHeight, BUILDING_Z1);
 
 
     // ==================================================
     // WEST
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        -15,
-        wallY,
-        0,
-
-        0.5,
-        4,
-        30,
-
-        material,
-        1
-    );
+    createWall( scene, collisionSystem, -15, wallY, (BUILDING_Z0 + BUILDING_Z1) / 2, 0.5, 4, BUILDING_Z1 - BUILDING_Z0, material, 1 );
 
 
     // ==================================================
@@ -635,10 +559,7 @@ function createOuterWalls(
             0.5, 4, 14.2, material, 0
         );
 
-        createWall(
-            scene, collisionSystem, 15, wallY, 7.9,
-            0.5, 4, 14.2, material, 0
-        );
+        createWall( scene, collisionSystem, 15, wallY, (0.8 + BUILDING_Z1) / 2, 0.5, 4, BUILDING_Z1 - 0.8, material, 0 );
 
         createWall(
             scene, collisionSystem, 15, 3.5, 0,
@@ -647,10 +568,7 @@ function createOuterWalls(
     }
     else {
 
-        createWall(
-            scene, collisionSystem, 15, wallY, 0,
-            0.5, 4, 30, material, 0
-        );
+        createWall( scene, collisionSystem, 15, wallY, (BUILDING_Z0 + BUILDING_Z1) / 2, 0.5, 4, BUILDING_Z1 - BUILDING_Z0, material, 0 );
     }
 }
 
@@ -688,7 +606,7 @@ function createRooms(
     // SOUTH ROOM WALL
     // ==================================================
 
-    createSouthRoomWall(
+        createSouthRoomWall(
         scene,
         collisionSystem,
         interactionSystem,
@@ -698,125 +616,59 @@ function createRooms(
         floorHeight
     );
 
+        // ==================================================
+    // (v55) THE OLD HALL IS THE GARDEN NOW.  The two stair blocks at the ends stay closed:
+    //   a wall at z = +-4 (north / south of each shaft) and a wall at x = +-11.4 for the
+    //   rest of the way to the room doors (that corner is solid, nobody goes in).
+    // ==================================================
+    for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+            createWall(scene, collisionSystem, sx * 13.15, floorHeight + 2, sz * 4, 3.7, 4, 0.5, wallMaterial);
+            createWall(scene, collisionSystem, sx * 11.4, floorHeight + 2, sz * (3.75 + DOOR_Z - 0.25) / 2 + sz * 0, 0.2, 4, DOOR_Z - 0.25 - 3.75, wallMaterial);
+        }
+    }
+
 
     // ==================================================
     // NORTH ROOM DIVIDER 1
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        -7,
-        floorHeight + 2,
-        -9.5,
-
-        0.5,
-        4,
-        11,
-
-        wallMaterial
-    );
+    createWall( scene, collisionSystem, -7, floorHeight + 2, -(9.5 + DZ), 0.5, 4, 11, wallMaterial );
 
 
     // ==================================================
     // NORTH ROOM DIVIDER 2
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        0,
-        floorHeight + 2,
-        -9.5,
-
-        0.5,
-        4,
-        11,
-
-        wallMaterial
-    );
+    createWall( scene, collisionSystem, 0, floorHeight + 2, -(9.5 + DZ), 0.5, 4, 11, wallMaterial );
 
 
     // ==================================================
     // NORTH ROOM DIVIDER 3
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        7,
-        floorHeight + 2,
-        -9.5,
-
-        0.5,
-        4,
-        11,
-
-        wallMaterial
-    );
+    createWall( scene, collisionSystem, 7, floorHeight + 2, -(9.5 + DZ), 0.5, 4, 11, wallMaterial );
 
 
     // ==================================================
     // SOUTH ROOM DIVIDER 1
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        -7,
-        floorHeight + 2,
-        9.5,
-
-        0.5,
-        4,
-        11,
-
-        wallMaterial
-    );
+    createWall( scene, collisionSystem, -7, floorHeight + 2, 9.5 + DZ, 0.5, 4, 11, wallMaterial );
 
 
     // ==================================================
     // SOUTH ROOM DIVIDER 2
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        0,
-        floorHeight + 2,
-        9.5,
-
-        0.5,
-        4,
-        11,
-
-        wallMaterial
-    );
+    createWall( scene, collisionSystem, 0, floorHeight + 2, 9.5 + DZ, 0.5, 4, 11, wallMaterial );
 
 
     // ==================================================
     // SOUTH ROOM DIVIDER 3
     // ==================================================
 
-    createWall(
-        scene,
-        collisionSystem,
-
-        7,
-        floorHeight + 2,
-        9.5,
-
-        0.5,
-        4,
-        11,
-
-        wallMaterial
-    );
+    createWall( scene, collisionSystem, 7, floorHeight + 2, 9.5 + DZ, 0.5, 4, 11, wallMaterial );
 
     // ==================================================
     // WALLS BESIDE THE STAIRS (no gaps to see through)
@@ -877,7 +729,7 @@ function createNorthRoomWall(
     floorHeight
 ) {
 
-    const wallZ = -4;
+    const wallZ = -DOOR_Z;   // (v55) the north wing moved DZ metres north
 
     const wallHeight = 4;
 
@@ -1010,7 +862,7 @@ function createSouthRoomWall(
     floorHeight
 ) {
 
-    const wallZ = 4;
+    const wallZ = SOUTH_DOOR_Z;   // (v54) the south wing is 15 m further south
 
     const wallHeight = 4;
 
@@ -1563,16 +1415,14 @@ function createTerrace(
 
         0,
 
-        terraceHeight +
+                terraceHeight +
         wallHeight / 2,
-
-        -15,
-
+        BUILDING_Z0,
         30,
         wallHeight,
         0.5,
-
-        wallMaterial
+        wallMaterial,
+        5      // (v32) outer face = plaster
     );
 
 
@@ -1584,18 +1434,15 @@ function createTerrace(
         scene,
         collisionSystem,
 
-        0,
-
+                0,
         terraceHeight +
         wallHeight / 2,
-
-        15,
-
+        BUILDING_Z1,
         30,
         wallHeight,
         0.5,
-
-        wallMaterial
+        wallMaterial,
+        4      // (v32) outer face = plaster
     );
 
 
@@ -1615,31 +1462,29 @@ function createTerrace(
             terraceHeight +
             wallHeight / 2,
 
-            (-15 + gap0) / 2,
-
+                        (BUILDING_Z0 + gap0) / 2,
             0.5,
             wallHeight,
-            gap0 + 15,
+            gap0 - BUILDING_Z0,
 
-            wallMaterial
+            wallMaterial,
+            1      // (v32) outer face = plaster
         );
 
         createWall(
             scene,
             collisionSystem,
 
-            -15,
-
+                        -15,
             terraceHeight +
             wallHeight / 2,
-
-            (gap1 + 15) / 2,
-
+            (gap1 + BUILDING_Z1) / 2,
             0.5,
             wallHeight,
-            15 - gap1,
+            BUILDING_Z1 - gap1,
 
-            wallMaterial
+            wallMaterial,
+            1      // (v32) outer face = plaster
         );
     }
 
@@ -1652,18 +1497,15 @@ function createTerrace(
         scene,
         collisionSystem,
 
-        15,
-
+                15,
         terraceHeight +
         wallHeight / 2,
-
-        0,
-
+        (BUILDING_Z0 + BUILDING_Z1) / 2,
         0.5,
         wallHeight,
-        30,
-
-        wallMaterial
+        BUILDING_Z1 - BUILDING_Z0,
+        wallMaterial,
+        0      // (v32) outer face = plaster
     );
 
     // ==================================================

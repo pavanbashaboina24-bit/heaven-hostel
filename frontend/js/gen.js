@@ -15,7 +15,7 @@
 //   keys     reception key board Gopal's room = "the 2nd room from the stairs" -> 302
 //   rat      mess hall rat hole  find the cheese in a room, put it at the rat hole
 //   lever    terrace back wall   find the missing lever handle in a room, fit it, pull
-//   cellar   tin box in the CELLAR  code = the chalk tally marks on the 4 cellar walls (N, E, S, W)
+//   cellar   tin box in the CELLAR BOX ROOM  code = the chalk tally marks on the 4 cellar walls (N, E, S, W)
 //   candles  owner's room shelf  pull out the 7 registers in the order of the 3 diary pages
 //
 // hint(id) tells where every note / item of a puzzle lies, so the search is
@@ -210,7 +210,7 @@ export function pieceText(key) {
             return { title: "A postcard from home", text: "Ramu, my son,\n\nRemember our old game? I write a word with its letters mixed up, and you put them back in order.\n(Example: TAC is CAT.)\n\nThis time the word is " + c.about + ".\n\nLock your trunk with it, so nobody can read your things.\nEat well. We are proud of you.\n\n- Amma" };
 
         case "bookNote":
-            return { title: "The warden's note about Ramu", text: "Ramu loved books. He read all day, because nobody talked to him.\n\nThe book he loved most had a " + c.book.color + " cover.\nHe kept it in the old bookcase in the MESS HALL (ground floor).\n\nI never looked behind it. I should have." };
+            return { title: "The warden's note about Ramu", text: "Ramu loved books. He read all day, because nobody talked to him.\n\nThe book he loved most had a " + c.book.color + " cover.\nHe kept it in the old bookcase on the ground floor, in the walkway on the south side of the garden.\n\nI never looked behind it. I should have." };
 
         case "card1":
             return { title: "Electrician's card (1 of 2)", text: "TERRACE ROOM - FUSE BOX\nSix switches: A B C D E F.\n\nThese switches must be UP:\n\n    " + listOf(c.fuse.first) + "\n\n(the card is torn here - the other half is in another room)" };
@@ -311,7 +311,7 @@ export function hint(id) {
 
         case "cipher": return "The locked trunk is at the foot of the bed in Room 204. Notebook: " + whereIs("cipher") + ". Amma's postcard: " + whereIs("postcard") + ".";
 
-        case "book": return "The bookcase is in the MESS HALL (ground floor hall), on the south wall. The warden's note about the book: " + whereIs("bookNote") + ".";
+        case "book": return "The bookcase is on the ground floor, in the walkway on the south side of the garden (between Room 107 and Room 108). The warden's note about the book: " + whereIs("bookNote") + ".";
 
         case "fuse": return "The fuse box is in the little room on the terrace, beside the door. Electrician's cards: " + whereIs("card1") + " and " + whereIs("card2") + ".";
 
@@ -319,7 +319,7 @@ export function hint(id) {
 
         case "keys": return "The key board hangs behind the reception desk. The warden's room lists: " + whereIs("k1") + " and " + whereIs("k2") + ".";
 
-        case "rat": return "The rat hole is in the MESS HALL, on the north wall, near the floor. Something the rat likes is lying in " + whereIs("cheese") + ".";
+        case "rat": return "The rat hole is on the ground floor, in the walkway on the north side of the garden (between Room 101 and Room 102), near the floor. Something the rat likes is lying in " + whereIs("cheese") + ".";
 
         case "lever": return "The broken lever is on the back wall of the terrace room, right of the hidden wall cupboard. The missing handle is lying in " + whereIs("handle") + ".";
 
@@ -345,13 +345,13 @@ export function spoilers() {
         "",
         "1 drawer  (reception)  code " + c.code + "   [204 + " + c.struck.length + " crossed-out names]",
         "2 trunk   (Room 204)  word " + c.word + "   [the notebook shows the letters jumbled: " + c.scramble + "]",
-        "3 book    (mess hall bookcase)  pull the " + c.book.color + " book",
+        "3 book    (bookcase, south walkway)  pull the " + c.book.color + " book",
         "4 fuse    (terrace box)  UP: " + sw.join(", ") + "  (all others DOWN), then Enter",
         "5 radio   (reception)  tune to " + c.radio.answer.toFixed(1) + " MHz   [Anna " + c.radio.anna.toFixed(1) + " + " + c.radio.plus + "]",
         "6 keys    (reception key board)  type " + c.keys.room + "   [" + ORD[c.keys.pos] + " room from the stairs]",
-        "7 rat     (mess hall rat hole)  cheese is in " + whereIs("cheese") + "; stand at the hole and press E",
+        "7 rat     (rat hole, north walkway)  cheese is in " + whereIs("cheese") + "; stand at the hole and press E",
         "8 lever   (terrace back wall)  handle is in " + whereIs("handle") + "; press E at the lever twice (fit, then pull)",
-        "9 cellar  (tin box in the cellar, SW corner)  type " + c.cellar.code + "   [chalk strokes N, E, S, W = " + c.cellar.tally.join(", ") + "; note in " + whereIs("cellarNote") + "]",
+        "9 cellar  (tin box in the cellar: steps down, tunnel, junction room, SOUTH door + long corridor = box room; chalk strokes are in the EAST door room)  type " + c.cellar.code + "   [chalk strokes N, E, S, W = " + c.cellar.tally.join(", ") + "; note in " + whereIs("cellarNote") + "]",
         "10 registers (owner's room, terrace)  order: " + c.candles.order.join(" > "),
         "+ Room 104 key: " + ["on the old terrace cot", "on the floor by the terrace chair (east)", "on the floor by the terrace chair (west)"][(c.kspot || {}).k104 || 0] + "   |   Room 101 key: " + ["on the roof, east corner", "on the roof, west of the tank", "on the roof, north-east corner"][(c.kspot || {}).k101 || 0],
         "+ cellar key (in a trunk): " + ((typeof window !== "undefined" && window.hhKeySpot) ? window.hhKeySpot() : "see the trunks at the stairs / reception / terrace / roof"),

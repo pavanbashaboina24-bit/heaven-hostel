@@ -4,7 +4,7 @@ import * as THREE from
 import {
     RB, M, U, anim, mulberry32, placeSpider, hangSpider, placeWeb,
     chair, bulb, textTex, canvasTexture, once, blob, bloodDrips,
-    newBuilder, cabinet, doll, getNetMaterial, getFloorMaterial, hideSpot,
+    newBuilder, cabinet, doll, getNetMaterial, getTerraceMaterial, getTankMaterial, getRustIronMaterial, hideSpot,
     applyBoxUV, getPlayer
 } from "./haunted.js";
 
@@ -17,6 +17,7 @@ import { addStation } from "./puzzles.js";
 import { inventory, addPickup, addReadable } from "./inventory.js";
 import { theCase } from "./gen.js";
 import { addLeverSecret } from "./secrets.js";
+import { DZ, BUILDING_Z0, BUILDING_Z1 } from "./layout.js";
 
 
 // ======================================================
@@ -70,7 +71,7 @@ function netPanel(R, x0, z0, x1, z1, height) {
 
     const dirz = (z1 - z0) / len;
 
-    R._m(U.box, m.iron, 0.06, 0.06, len, cx, height, cz, { ry: ang - Math.PI / 2 });
+    R._m(U.box, getRustIronMaterial(), 0.06, 0.06, len, cx, height, cz, { ry: ang - Math.PI / 2 });
 
     const n = Math.max(2, Math.round(len / 1.3) + 1);
 
@@ -79,7 +80,7 @@ function netPanel(R, x0, z0, x1, z1, height) {
         const t = n === 1 ? 0 : i / (n - 1);
 
         R.box(
-            m.iron, 0.07, height, 0.07,
+            getRustIronMaterial(), 0.07, height, 0.07,
             x0 + dirx * len * t, 0, z0 + dirz * len * t
         );
     }
@@ -128,17 +129,17 @@ function buildNets(R) {
     R.group.add(net);
 
     // steel frame + cross bars
-    R.box(m.iron, 3.2, 0.08, 0.1, 13, 0, -3.95);
+    R.box(getRustIronMaterial(), 3.2, 0.08, 0.1, 13, 0, -3.95);
 
-    R.box(m.iron, 3.2, 0.08, 0.1, 13, 0, 3.95);
+    R.box(getRustIronMaterial(), 3.2, 0.08, 0.1, 13, 0, 3.95);
 
-    R.box(m.iron, 0.1, 0.08, 8.0, 11.5, 0, 0);
+    R.box(getRustIronMaterial(), 0.1, 0.08, 8.0, 11.5, 0, 0);
 
-    R.box(m.iron, 0.1, 0.08, 8.0, 14.5, 0, 0);
+    R.box(getRustIronMaterial(), 0.1, 0.08, 8.0, 14.5, 0, 0);
 
     for (let z = -3; z <= 3; z += 1.5) {
 
-        R.box(m.iron, 3.0, 0.05, 0.05, 13, 0, z);
+        R.box(getRustIronMaterial(), 3.0, 0.05, 0.05, 13, 0, z);
     }
 
     // left stair opening (the stairs come up here): fence it
@@ -197,7 +198,7 @@ export function buildTerrace(
 
     applyBoxUV(roofGeo, 8.5, 0.2, 5.5, 3);
 
-    const roof = new THREE.Mesh(roofGeo, getFloorMaterial());
+    const roof = new THREE.Mesh(roofGeo, getTerraceMaterial());      // (v34) weathered sandstone, same as the terrace
 
     roof.position.set(0, WALL_H + 0.1, -10);
 
@@ -221,12 +222,12 @@ export function buildTerrace(
     R.solid(0.15, 0.5, 2.1, 4.2, ROOF_Y, -8.35);
 
     // water tank + antenna on the roof
-    R.cyl(m.bucket, 1.5, 1.3, -1.8, ROOF_Y + 0.4, -10.6);
+    R.cyl(getTankMaterial(), 1.5, 1.3, -1.8, ROOF_Y + 0.4, -10.6);      // (v34) weathered charcoal tank (same size and place)
 
     for (const dx of [-0.5, 0.5]) {
         for (const dz of [-0.5, 0.5]) {
 
-            R.box(m.iron, 0.07, 0.4, 0.07, -1.8 + dx, ROOF_Y, -10.6 + dz);
+            R.box(getRustIronMaterial(), 0.07, 0.4, 0.07, -1.8 + dx, ROOF_Y, -10.6 + dz);
         }
     }
 
@@ -241,7 +242,7 @@ export function buildTerrace(
         ]
     });
 
-    R.cyl(m.iron, 0.05, 2.8, 2.6, ROOF_Y, -8.3);
+    R.cyl(getRustIronMaterial(), 0.05, 2.8, 2.6, ROOF_Y, -8.3);
 
     const blinkMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
 
@@ -255,8 +256,8 @@ export function buildTerrace(
     // (v27) the stairs to the roof of the terrace room are built like the BACK STAIRS: rust-coloured steps,
     // slim iron posts with a handrail on both sides - small, 0.9 m wide, walked up step by step
     const NST = 17, RISE = ROOF_Y / NST, RUN = 0.27, SW = 0.9, X_FOOT = 4.3 + NST * RUN;
-    const stepMat = new THREE.MeshStandardMaterial({ color: 0x4a3a2e, roughness: 0.9, metalness: 0.3 });
-    const ironM = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, roughness: 0.6, metalness: 0.55 });
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0x514338, roughness: 0.92, metalness: 0.05 });      // (v34) dark brown stone steps
+const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no black blots)
     for (let i = 0; i < NST; i++) {
         const top = RISE * (i + 1);
         const st = new THREE.Mesh(new THREE.BoxGeometry(RUN, top, SW), stepMat);
@@ -294,14 +295,14 @@ export function buildTerrace(
 
     // one dim warm bulb
     bulb(R, 0, -10, false, "T-R", {
-        y: 2.55, top: 3.2, color: 0xffd9a0, light: 0xffc070
+        y: 2.55, top: 3.2, color: 0xb4bfcc, light: 0xa4b4c8
     });
 
     const oakM = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.85 });
     const boxM = new THREE.MeshStandardMaterial({ color: 0x7a6548, roughness: 1 });
     const fileM = new THREE.MeshStandardMaterial({ color: 0xb9ad8c, roughness: 1 });
     const brassM = new THREE.MeshStandardMaterial({ color: 0x8a6a2c, roughness: 0.45, metalness: 0.7 });
-    const lampM = new THREE.MeshBasicMaterial({ color: 0xffdfa0 });
+    const lampM = new THREE.MeshBasicMaterial({ color: 0xb4bfcc });
 
     // ---- the owner's iron bed, along the east wall ----
     R.box(m.iron, 1.05, 0.06, 2.05, 3.3, 0.3, -10.95);
@@ -481,10 +482,10 @@ export function buildTerrace(
     // clothes line with old gardener dresses and cook uniforms (they sway)
     for (const px of [-10.5, -3.0]) {
 
-        R.cyl(m.iron, 0.07, 2.3, px, 0, 10.5);
+        R.cyl(m.iron, 0.07, 2.3, px, 0, 10.5 + DZ);       // (v54) the clothes line moved with the south wing
     }
 
-    R.box(m.iron, 7.5, 0.02, 0.02, -6.75, 2.2, 10.5);
+    R.box(m.iron, 7.5, 0.02, 0.02, -6.75, 2.2, 10.5 + DZ);
 
     // old clothes hanging on the line (they sway in the wind):
     // faded gardener dresses and cook's uniforms
@@ -566,7 +567,7 @@ export function buildTerrace(
 
         const pivot = new THREE.Group();
 
-        pivot.position.set(-9.8 + i * 1.5, 2.2, 10.5);
+        pivot.position.set(-9.8 + i * 1.5, 2.2, 10.5 + DZ);
 
         pivot.add(kind === "garden" ? garden() : cook());
 
@@ -660,7 +661,7 @@ export function buildTerrace(
 
     chair(R, -6.0, 5.5, true);
 
-    chair(R, 4.0, 8.0, false);
+    chair(R, 4.0, 8.0 + DZ, false);      // (v54) was over the garden
 
     for (let i = 0; i < 14; i++) {
 
@@ -687,11 +688,11 @@ export function buildTerrace(
 
         const side = Math.floor(rng() * 4);
 
-        const t = -13 + rng() * 26;
+        const t = side >= 2 ? BUILDING_Z0 + 2 + rng() * (BUILDING_Z1 - BUILDING_Z0 - 4) : -13 + rng() * 26;      // (v55) the walls are longer now
 
         const cx = side === 0 ? t : side === 1 ? t : side === 2 ? -14.9 : 14.9;
 
-        const cz = side === 0 ? -14.9 : side === 1 ? 14.9 : t;
+        const cz = side === 0 ? BUILDING_Z0 + 0.1 : side === 1 ? BUILDING_Z1 - 0.1 : t;
 
         R.sph(m.dark, 0.3, cx, 1.35, cz);
 
@@ -798,19 +799,19 @@ id: "roof_page", kind: "letter", mesh: page, x: px, y: RY + 0.2, z: pz, size: 0.
     R.box(m.iron, 0.4, 0.1, 0.4, 1.9, 2.75, -7.15);
 
     bulb(R, 1.9, -7.15, false, "T", {
-        y: 2.55, top: 2.75, color: 0xffb060, light: 0xffa050
+        y: 2.55, top: 2.75, color: 0xb4bfcc, light: 0xa4b4c8
     });
 
     R.cyl(m.iron, 0.1, 2.6, -6.5, 0, 6.5);
 
     bulb(R, -6.5, 6.5, false, "T", {
-        y: 2.6, top: 2.7, color: 0xffb060, light: 0xffa050
+        y: 2.6, top: 2.7, color: 0xb4bfcc, light: 0xa4b4c8
     });
 
     R.cyl(m.iron, 0.1, 2.6, 9.5, 0, -8.0);
 
     bulb(R, 9.5, -8.0, true, "T", {
-        y: 2.6, top: 2.7, color: 0xffb060, light: 0xffa050
+        y: 2.6, top: 2.7, color: 0xb4bfcc, light: 0xa4b4c8
     });
 
     // webs + big spider by the door
