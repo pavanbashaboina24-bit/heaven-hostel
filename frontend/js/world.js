@@ -555,8 +555,8 @@ function createOuterWalls(
 
         // main door opening: z -0.8 .. 0.8
         createWall(
-            scene, collisionSystem, 15, wallY, -7.9,
-            0.5, 4, 14.2, material, 0
+            scene, collisionSystem, 15, wallY, (BUILDING_Z0 - 0.8) / 2,
+            0.5, 4, -0.8 - BUILDING_Z0, material, 0
         );
 
         createWall( scene, collisionSystem, 15, wallY, (0.8 + BUILDING_Z1) / 2, 0.5, 4, BUILDING_Z1 - 0.8, material, 0 );

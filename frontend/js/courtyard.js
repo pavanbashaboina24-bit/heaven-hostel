@@ -8,32 +8,22 @@ import {
 import { VOID, PIT, DOOR_Z } from "./layout.js";
 
 // ======================================================
-// THE COURTYARD GARDEN  (v55)
+// THE COURTYARD GARDEN  (v56)
 //
-//   It is where the old hall was: the middle of the building is a sunken garden (PIT metres below
+//   It is where the old hall was: the middle of the building is ONE sunken garden (PIT = 2 feet below
 //   the ground floor), open to the sky, with a walkway round it on every floor.
 //
-//        north wing: doors of rooms 101-104                          z -9.5
-//        ------------------------------------------------------------------
-//        north walkway (3 m, roofed)
-//        ------------------------------------------------------------------
-//   stair |  [bed]  |   lawn   |  [bed]   |  stair                      the GARDEN  (x +-9.4, z +-6.25)
-//   block |=========== main path ===========|  block                   the main path runs from the east
-//        |  [bed]  |   lawn   |  [bed]   |                           end (the lobby door) to the west end
-//        ------------------------------------------------------------------
-//        south walkway
-//        ------------------------------------------------------------------
-//        south wing: doors of rooms 105-108                          z +9.5
-//
-//   Floors 2, 3 and the terrace look down into the garden over an iron railing; only four stone
-//   columns (one in each corner of the opening) carry the floors.
-//   The garden lamps use the outdoor light zone "Y".
+//     * one green lawn, nothing growing in it (no trees, no plants, no beds, no fences, no fountain)
+//     * ONE flagstone path from the east end to the west end (the way from the lobby straight through)
+//     * flower pots stand all round the edge of the lawn
+//     * four short flights of 3 low steps lead down into it (east end, west end, middle of the north
+//       and south side); you can also just step off the edge (a short drop)
+//     * floors 2, 3 and the terrace look down over an iron railing; only four stone columns carry the floors
 // ======================================================
 
 const CX = (VOID.x0 + VOID.x1) / 2;          // 0
 const CZ = (VOID.z0 + VOID.z1) / 2;          // 0
 const PATH_W = 2.0;
-const PLAZA_R = 2.0;
 const WALK_Z = (DOOR_Z + VOID.z1) / 2;       // the middle of a walkway (7.875)
 
 
@@ -107,6 +97,8 @@ function G() {
             iron: std(0x2b2b2a, 0.6, { metalness: 0.5 }),
             water: new THREE.MeshStandardMaterial({ color: 0x0b1a1c, roughness: 0.08, metalness: 0.4 }),
             stem: std(0x2f5a2c, 1),
+            clay: std(0xa4553a, 0.9),
+            clayDark: std(0x7d3f2b, 0.9),
             bark: std(0x4a392b, 1),
             leaf: [std(0x337a33, 1), std(0x3f8a3a, 1), std(0x2a6a2c, 1), std(0x4b9640, 1)],
             canopy: [std(0x2f6b2f, 1), std(0x3a7c38, 1), std(0x275c2a, 1)],
@@ -118,115 +110,25 @@ function G() {
 
 
 // ======================================================
-// SMALL BUILDING BLOCKS
-// ======================================================
-
-// a small picket fence along one straight side (x or z direction); it blocks the player
-function fence(R, f, x0, z0, x1, z1) {
-    const alongX = Math.abs(z1 - z0) < 0.01;
-    const len = alongX ? Math.abs(x1 - x0) : Math.abs(z1 - z0);
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const n = Math.max(2, Math.round(len / 0.3));
-    for (const y of [0.17, 0.4]) {
-        R.box(f.wood, alongX ? len : 0.035, 0.05, alongX ? 0.035 : len, cx, y, cz);
-    }
-    for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        const px = x0 + (x1 - x0) * t, pz = z0 + (z1 - z0) * t;
-        const h = 0.56 - (i % 2 ? 0.05 : 0);
-        R.box(f.wood, alongX ? 0.06 : 0.025, h, alongX ? 0.025 : 0.06, px, 0, pz);
-    }
-    const posts = Math.max(2, Math.round(len / 2.4) + 1);
-    for (let i = 0; i < posts; i++) {
-        const t = posts === 1 ? 0 : i / (posts - 1);
-        R.box(f.woodDark, 0.1, 0.72, 0.1, x0 + (x1 - x0) * t, 0, z0 + (z1 - z0) * t);
-    }
-    R.collider(alongX ? len + 0.1 : 0.22, 0.9, alongX ? 0.22 : len + 0.1, cx, 0, cz);
-}
-
-// one flower bed: soil, bushes, flowers (and a tree if asked), inside its own fence
-function bed(R, f, x0, z0, x1, z1, rng, tree) {
-    const w = x1 - x0, d = z1 - z0;
-    R.box(f.soil, w, 0.1, d, (x0 + x1) / 2, 0, (z0 + z1) / 2);
-    // bushes along the back, flowers everywhere
-    const bushes = Math.round(w / 1.4);
-    for (let i = 0; i < bushes; i++) {
-        const bx = x0 + 0.5 + (w - 1.0) * (i + rng() * 0.6) / bushes;
-        const bz = z0 + 0.35 + rng() * (d - 0.7);
-        if (tree && Math.hypot(bx - tree[0], bz - tree[1]) < 0.9) continue;
-        const dia = 0.45 + rng() * 0.45;
-        R.sph(f.leaf[Math.floor(rng() * 4)], dia, bx, 0.1 + dia * 0.38, bz);
-    }
-    const flowers = Math.round(w * d * 2.2);
-    for (let i = 0; i < flowers; i++) {
-        const fx = x0 + 0.15 + rng() * (w - 0.3);
-        const fz = z0 + 0.15 + rng() * (d - 0.3);
-        if (tree && Math.hypot(fx - tree[0], fz - tree[1]) < 0.5) continue;
-        const h = 0.14 + rng() * 0.26;
-        R.cyl(f.stem, 0.012, h, fx, 0.1, fz);
-        const colour = Math.floor((i * 7 + Math.floor(fx * 3)) % 6);
-        R.sph(f.petal[colour], 0.09 + rng() * 0.05, fx, 0.1 + h, fz);
-    }
-    // the fence round it
-    fence(R, f, x0, z0, x1, z0);
-    fence(R, f, x0, z1, x1, z1);
-    fence(R, f, x0, z0, x0, z1);
-    fence(R, f, x1, z0, x1, z1);
-    // a tree (a neem: thin trunk, several round clumps of leaves)
-    if (tree) {
-        const [tx, tz] = tree;
-        R.cyl(f.bark, 0.34, 2.7, tx, 0.1, tz);
-        R.cyl(f.bark, 0.14, 1.1, tx + 0.35, 1.9, tz, { rz: -0.8 });
-        R.cyl(f.bark, 0.14, 1.0, tx - 0.3, 2.1, tz + 0.1, { rz: 0.8 });
-        for (let i = 0; i < 7; i++) {
-            const dia = 1.1 + rng() * 0.9;
-            R.sph(f.canopy[i % 3], dia, tx + (rng() - 0.5) * 1.8, 3.1 + rng() * 1.3, tz + (rng() - 0.5) * 1.3);
-        }
-        R.collider(0.6, 3.2, 0.6, tx, 0, tz);
-    }
-}
-
-// the stone fountain in the middle of the plaza (dry and mossy: the water is black and still)
-function fountain(R, f) {
-    R.cyl(f.stoneDark, PLAZA_R * 2 + 0.3, 0.1, CX, 0, CZ);
-    R.cyl(f.flag, PLAZA_R * 2, 0.14, CX, 0, CZ);
-    R.cyl(f.stone, 2.0, 0.6, CX, 0.1, CZ);               // the basin wall
-    R.cyl(f.water, 1.7, 0.04, CX, 0.58, CZ);             // the dark water
-    R.cyl(f.stoneDark, 2.1, 0.1, CX, 0.65, CZ);          // the rim
-    R.cyl(f.stone, 0.4, 1.3, CX, 0.1, CZ);               // the column
-    R.cyl(f.stone, 1.1, 0.14, CX, 1.35, CZ);             // the upper bowl
-    R.cyl(f.water, 0.9, 0.04, CX, 1.48, CZ);
-    R.cyl(f.stone, 0.16, 0.5, CX, 1.45, CZ);
-    R.sph(f.stone, 0.28, CX, 2.05, CZ);
-    R.collider(2.1, 1.2, 2.1, CX, 0, CZ);
-}
-
-// a cast-iron garden lamp (a real, weak light in the outdoor zone "Y")
-function lamp(R, f, x, z, dead) {
-    R.cyl(f.iron, 0.14, 0.18, x, 0.1, z);
-    R.cyl(f.iron, 0.07, 2.6, x, 0.1, z);
-    R.box(f.iron, 0.36, 0.06, 0.36, x, 2.68, z);
-    for (const [dx, dz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) {
-        R.box(f.iron, 0.025, 0.4, 0.025, x + dx, 2.72, z + dz);
-    }
-    R.box(f.iron, 0.4, 0.05, 0.4, x, 3.12, z);
-    bulb(R, x, z, dead, "Y", { y: 2.92, top: 3.1, color: 0xf3dcaa, light: 0xe8cf9a });
-}
-
-// stone bench
-function bench(R, f, x, z, alongX) {
-    const w = alongX ? 1.7 : 0.5, d = alongX ? 0.5 : 1.7;
-    R.box(f.stone, w, 0.08, d, x, 0.42, z);
-    for (const s of [-1, 1]) {
-        R.box(f.stoneDark, alongX ? 0.14 : 0.5, 0.42, alongX ? 0.5 : 0.14, x + (alongX ? s * 0.7 : 0), 0, z + (alongX ? 0 : s * 0.7));
-    }
-    R.collider(w, 0.9, d, x, 0, z);
-}
-
-
-// ======================================================
 // THE GROUND-FLOOR GARDEN  (a pit: the ground floor has a hole here, the lawn is PIT lower)
 // ======================================================
+
+// a terracotta flower pot with flowers (merged into the builder R)
+function pot(R, f, x, z, rng, big) {
+    const d = big ? 0.5 : 0.36, h = big ? 0.42 : 0.3;
+    R.cyl(f.clay, d, h, x, 0, z);
+    R.cyl(f.clayDark, d + 0.07, 0.06, x, h - 0.04, z);          // the rim
+    R.cyl(f.soil, d - 0.06, 0.02, x, h + 0.01, z);
+    const n = big ? 7 : 4;
+    for (let i = 0; i < n; i++) {
+        const a = rng() * 6.28, r = rng() * (d * 0.28);
+        const fx = x + Math.cos(a) * r, fz = z + Math.sin(a) * r;
+        const fh = 0.16 + rng() * 0.2;
+        R.cyl(f.stem, 0.012, fh, fx, h, fz);
+        R.sph(f.petal[Math.floor(rng() * 6)], 0.1 + rng() * 0.05, fx, h + fh, fz);
+    }
+    R.sph(f.leaf[Math.floor(rng() * 4)], d * 0.75, x, h + 0.08, z);        // a little green under the flowers
+}
 
 function buildGarden(scene, cs, interaction) {
     const f = G();
@@ -235,59 +137,74 @@ function buildGarden(scene, cs, interaction) {
     const R = newBuilder(ctx, 0, -PIT, 0);            // everything below is measured from the lawn
     const W = VOID.x1 - VOID.x0, D = VOID.z1 - VOID.z0;
     const yw = -PIT;                                  // world height of the lawn
+    const SW = 1.2;                                   // half the width of a flight of steps
+    const SD = 0.5;                                   // depth of one step
+    const RISE = PIT / 3;
 
-    // the player walks on the lawn: no ground floor here, a platform PIT lower instead
+    // ---- the player walks on the lawn: no ground floor here, a platform PIT lower instead ----
     cs.holes.push({ x0: VOID.x0, x1: VOID.x1, z0: VOID.z0, z1: VOID.z1, on: true });
     cs.platforms.push({ x0: VOID.x0, x1: VOID.x1, z0: VOID.z0, z1: VOID.z1, y: yw });
 
-    // ---- the lawn and the main path (flat decals over the lawn) ----
+    // ---- the four flights of steps (2 steps + the lawn make 3 drops of 0.2 m) ----
+    const flights = [
+        { ax: "x", sgn: 1 }, { ax: "x", sgn: -1 },       // east end, west end (on the path)
+        { ax: "z", sgn: 1 }, { ax: "z", sgn: -1 }         // middle of the south and the north side
+    ];
+    for (const fl of flights) {
+        for (let i = 0; i < 2; i++) {
+            const top = yw + RISE * (2 - i);              // i = 0: the upper step (just below the floor)
+            const d0 = i * SD, d1 = (i + 1) * SD;         // distance from the edge of the pit
+            let x0, x1, z0, z1;
+            if (fl.ax === "x") {
+                z0 = -SW; z1 = SW;
+                if (fl.sgn > 0) { x1 = VOID.x1 - d0; x0 = VOID.x1 - d1; } else { x0 = VOID.x0 + d0; x1 = VOID.x0 + d1; }
+            } else {
+                x0 = -SW; x1 = SW;
+                if (fl.sgn > 0) { z1 = VOID.z1 - d0; z0 = VOID.z1 - d1; } else { z0 = VOID.z0 + d0; z1 = VOID.z0 + d1; }
+            }
+            cs.platforms.push({ x0, x1, z0, z1, y: top });
+            // the stone step you see (from the lawn up to its top)
+            const h = top - yw;
+            R.box(f.stone, x1 - x0, h, z1 - z0, (x0 + x1) / 2, 0, (z0 + z1) / 2);
+        }
+    }
+
+    // ---- the lawn and the ONE path (flat decals over the lawn) ----
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(W, D), f.grass);
     lawn.rotation.x = -Math.PI / 2;
     lawn.position.set(CX, yw + 0.02, CZ);
     scene.add(lawn);
-    const flat = (w, d, x, z, y) => {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), f.flag);
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(x, yw + y, z);
-        const uv = m.geometry.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 2.4, uv.getY(i) * d / 2.4);
-        scene.add(m);
-    };
-    flat(W, PATH_W, CX, CZ, 0.035);                    // THE way: from the east end to the west end
+    const pathLen = W - 2 * 2 * SD;                    // between the foot of the two flights at the ends
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(pathLen, PATH_W), f.flag);
+    path.rotation.x = -Math.PI / 2;
+    path.position.set(CX, yw + 0.035, CZ);
+    {
+        const uv = path.geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * pathLen / 2.4, uv.getY(i) * PATH_W / 2.4);
+    }
+    scene.add(path);
 
-    // ---- the retaining wall of the pit and its stone coping ----
-    const wallH = PIT + 0.06;
+    // ---- the retaining wall of the pit (a plain stone face, no collision: you may step off the edge) ----
+    const wallH = PIT + 0.04;
     R.box(f.stoneDark, W + 0.6, wallH, 0.3, CX, 0, VOID.z0 - 0.15);
     R.box(f.stoneDark, W + 0.6, wallH, 0.3, CX, 0, VOID.z1 + 0.15);
     R.box(f.stoneDark, 0.3, wallH, D, VOID.x0 - 0.15, 0, CZ);
     R.box(f.stoneDark, 0.3, wallH, D, VOID.x1 + 0.15, 0, CZ);
 
-    // ---- four beds, each with its own small fence; the middle strip stays open lawn ----
-    const pw = PATH_W / 2;
-    const bx0 = VOID.x0 + 0.5, bx1 = VOID.x1 - 0.5;
-    const inner = PLAZA_R + 1.2;                       // the beds start outside the plaza
-    const nz0 = VOID.z0 + 0.55, nz1 = CZ - pw - 0.8;
-    const sz0 = CZ + pw + 0.8, sz1 = VOID.z1 - 0.55;
-    bed(R, f, bx0, nz0, CX - inner, nz1, rng, [-6.3, (nz0 + nz1) / 2]);
-    bed(R, f, CX + inner, nz0, bx1, nz1, rng, [6.3, (nz0 + nz1) / 2]);
-    bed(R, f, bx0, sz0, CX - inner, sz1, rng, [-6.3, (sz0 + sz1) / 2]);
-    bed(R, f, CX + inner, sz0, bx1, sz1, rng, [6.3, (sz0 + sz1) / 2]);
-
-    // ---- the fountain in the middle of the main path ----
-    fountain(R, f);
-
-    // ---- lamps in the beds (beside the path), two benches on the lawn ----
-    lamp(R, f, -3.9, nz1 - 0.1, false);
-    lamp(R, f, 3.9, nz1 - 0.1, true);
-    lamp(R, f, -3.9, sz0 + 0.1, true);
-    lamp(R, f, 3.9, sz0 + 0.1, false);
-    bench(R, f, 0, -3.4, true);
-    bench(R, f, 0, 3.4, true);
-
-    // ---- round shrubs on the open lawn ----
-    for (const [sx, sz] of [[-2.2, -5.4], [2.2, -5.4], [-2.2, 5.4], [2.2, 5.4], [-2.6, -3.0], [2.6, 3.0]]) {
-        const dia = 0.6 + rng() * 0.3;
-        R.sph(f.leaf[Math.floor(rng() * 4)], dia, sx, dia * 0.4, sz);
+    // ---- flower pots all round the edge of the lawn (not in front of the steps) ----
+    const m = 0.4;
+    for (let x = VOID.x0 + 0.6; x <= VOID.x1 - 0.6; x += 1.25) {
+        if (Math.abs(x) < SW + 0.5) continue;
+        pot(R, f, x, VOID.z0 + m, rng, false);
+        pot(R, f, x, VOID.z1 - m, rng, false);
+    }
+    for (let z = VOID.z0 + 1.2; z <= VOID.z1 - 1.2; z += 1.25) {
+        if (Math.abs(z) < SW + 0.5) continue;
+        pot(R, f, VOID.x0 + m, z, rng, false);
+        pot(R, f, VOID.x1 - m, z, rng, false);
+    }
+    for (const [cx, cz] of [[VOID.x0 + 0.5, VOID.z0 + 0.5], [VOID.x1 - 0.5, VOID.z0 + 0.5], [VOID.x0 + 0.5, VOID.z1 - 0.5], [VOID.x1 - 0.5, VOID.z1 - 0.5]]) {
+        pot(R, f, cx, cz, rng, true);
     }
     R.finish();
 }

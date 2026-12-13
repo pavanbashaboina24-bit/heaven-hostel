@@ -2,7 +2,7 @@ import * as THREE from
 "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 
 import {
-M, U, newBuilder, bulb, plateTex, getPlayer, doll, canvasTexture, placeWeb, blob, crack, applyBoxUV, getDoorMaterial, registerDoor
+M, U, newBuilder, bulb, plateTex, getPlayer, doll, canvasTexture, placeWeb, blob, crack, applyBoxUV, getDoorMaterial, registerDoor, hideSpot
 } from "./haunted.js";
 
 import { addStation } from "./puzzles.js";
@@ -18,7 +18,7 @@ import { audio } from "./audio.js";
 import { events } from "./events.js";
 
 import { story } from "./story.js";
-import { HATCH, HOLE, FLOOR, STEP, STEPS_X1, TUNNEL, JUNC, DOOR_A, DOOR_B, ROOM_A, ROOM_B, CORR, stepsY } from "./cellarlayout.js";
+import { HATCH, HOLE, FLOOR, STEP, STEPS_X1, TUNNEL, JUNC, DOOR_A, DOOR_B, ROOM_A, ROOM_B, CORR, LINK, stepsY } from "./cellarlayout.js";
 import { DZ } from "./layout.js";
 
 
@@ -90,10 +90,18 @@ function buildHatch(scene, collisionSystem, interaction) {
     let floorCutDone = false;
     // ---- (v52) cut the stairwell out of the ground floor (the big floor slab becomes four pieces) ----
     const cutFloor = () => {
+        // (v55) the ground floor is several slabs now (round the garden): cut the one that holds the stairwell
         let floor = null;
-        scene.traverse((o) => { if (!floor && o.userData && o.userData.isFloor && o.userData.floorHeight === 0 && o.geometry && o.geometry.parameters) floor = o; });
+        scene.traverse((o) => {
+            if (floor || !o.userData || !o.userData.isFloor || o.userData.floorHeight !== 0 || !o.geometry || !o.geometry.parameters) return;
+            const q = o.geometry.parameters;
+            if (HOLE.x0 > o.position.x - q.width / 2 && HOLE.x1 < o.position.x + q.width / 2 &&
+                HOLE.z0 > o.position.z - q.depth / 2 && HOLE.z1 < o.position.z + q.depth / 2) floor = o;
+        });
         if (!floor) return false;
-        const gp = floor.geometry.parameters, S2 = gp.width / 2, th = gp.height;
+        const gp = floor.geometry.parameters, th = gp.height;
+        const mx0 = floor.position.x - gp.width / 2, mx1 = floor.position.x + gp.width / 2;
+        const mz0 = floor.position.z - gp.depth / 2, mz1 = floor.position.z + gp.depth / 2;
         const piece = (x0, x1, z0, z1) => {
             if (x1 - x0 < 0.01 || z1 - z0 < 0.01) return;
             const geo = new THREE.BoxGeometry(x1 - x0, th, z1 - z0);
@@ -104,10 +112,10 @@ function buildHatch(scene, collisionSystem, interaction) {
             m.userData.floorHeight = 0;
             scene.add(m);
         };
-        piece(-S2, HOLE.x0, -S2, S2);
-        piece(HOLE.x1, S2, -S2, S2);
-        piece(HOLE.x0, HOLE.x1, -S2, HOLE.z0);
-        piece(HOLE.x0, HOLE.x1, HOLE.z1, S2);
+        piece(mx0, HOLE.x0, mz0, mz1);
+        piece(HOLE.x1, mx1, mz0, mz1);
+        piece(HOLE.x0, HOLE.x1, mz0, HOLE.z0);
+        piece(HOLE.x0, HOLE.x1, HOLE.z1, mz1);
         scene.remove(floor);
         floorCutDone = true;
         return true;
@@ -154,91 +162,89 @@ function buildHatch(scene, collisionSystem, interaction) {
     };
     // (cutFloor() and carve() run at the end of this function, once the lid exists)
 
-    // ---- the two leaves (hinged at the two short ends; they swing up and fall outward onto the floor) ----
+    // ---- (v57) THE FLOOR HATCH: no box above the floor any more. The stairwell is an opening IN the floor of the room,
+    //      closed by a flat double trapdoor (two leaves, level with the floor, padlocked). Open it and the stone steps lead down. ----
     const g = new THREE.Group();
     scene.add(g);
-    const mkLeaf = (hingeX, dir, len) => {
-        const pv = new THREE.Group();
-        pv.position.set(hingeX, 0, zc);
-        g.add(pv);
-        const slab = new THREE.Mesh(U.box, wood);
-        slab.scale.set(len - 0.01, 0.07, W + 0.12);
-        slab.position.set(dir * len / 2, 0.035, 0);
-        pv.add(slab);
-        for (let i = 0; i < 4; i++) {
-            const gap = new THREE.Mesh(U.box, wood2);
-            gap.scale.set(0.02, 0.075, W + 0.12);
-            gap.position.set(dir * (0.2 + i * (len - 0.4) / 3), 0.036, 0);
-            pv.add(gap);
-        }
-        for (const dz of [-W * 0.34, W * 0.34]) {
-            const band = new THREE.Mesh(U.box, iron);
-            band.scale.set(len - 0.01, 0.03, 0.1);
-            band.position.set(dir * len / 2, 0.075, dz);
-            pv.add(band);
-        }
-        return pv;
+    const L = HOLE.x1 - HOLE.x0, hw = W / 2;                  // length and half-width of the opening
+    const flat = (w, h, d, x, y, z, parent, mat) => {
+        const m = new THREE.Mesh(U.box, mat || wood2);
+        m.scale.set(w, h, d);
+        m.position.set(x, y, z);
+        (parent || g).add(m);
+        return m;
     };
-    const leafW = mkLeaf(HOLE.x0, 1, lenL), leafE = mkLeaf(HOLE.x1, -1, lenR);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 6, 14), iron);
-    ring.position.set(lenL - 0.35, 0.09, 0);
-    ring.rotation.x = Math.PI / 2;
-    leafW.add(ring);
-    // rusty padlock where the two leaves meet
-    const lock = new THREE.Mesh(U.box, iron);
-    lock.scale.set(0.1, 0.12, 0.14);
-    lock.position.set(xm, 0.12, zc);
-    g.add(lock);
-    // invisible E trigger over the lid
-    const trig = new THREE.Mesh(U.box, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-    trig.scale.set(HOLE.x1 - HOLE.x0, 0.5, W);
-    trig.position.set(xm, 0.25, zc);
-    trig.visible = false;
-    g.add(trig);
-    interaction.add(trig);
-
-    // ---- the opening in the floor (no floor under you while the lid is open) ----
+    // a low stone-and-iron rim round the opening, flush with the floor (no step up, nothing to bump into)
+    flat(L + 0.3, 0.03, 0.15, xm, 0.015, zc - hw - 0.075, g, iron);
+    flat(L + 0.3, 0.03, 0.15, xm, 0.015, zc + hw + 0.075, g, iron);
+    flat(0.15, 0.03, W, HOLE.x0 - 0.075, 0.015, zc, g, iron);
+    flat(0.15, 0.03, W, HOLE.x1 + 0.075, 0.015, zc, g, iron);
+    // the two leaves: hinged on the long (north / south) edges, they swing UP and stand on edge
+    const mkLeaf = (sgn) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(xm, 0.0, zc + sgn * hw);              // the hinge line (runs along x)
+        g.add(pivot);
+        const leaf = flat(L, 0.07, hw - 0.01, 0, 0.0, -sgn * hw / 2, pivot, wood);
+        leaf.position.y = -0.035;                                // the top of the leaf is level with the floor
+        for (let i = 1; i < 5; i++) flat(0.012, 0.075, hw - 0.02, -L / 2 + i * L / 5, -0.035, -sgn * hw / 2, pivot, wood2);   // plank lines
+        for (const dx of [-L * 0.35, L * 0.35]) flat(0.09, 0.08, hw - 0.02, dx, -0.035, -sgn * hw / 2, pivot, iron);         // two iron straps
+        flat(0.1, 0.03, 0.05, 0, 0.0, -sgn * (hw - 0.12), pivot, iron);                                                         // a ring handle plate
+        return { pivot, leaf };
+    };
+    const north = mkLeaf(-1), south = mkLeaf(1);
+    const leaves = [north, south];
+    const OPEN_ANG = Math.PI / 2 + 0.12;
+    // north hinge: the leaf extends +z, so it lifts with a negative x-rotation; south: positive
+    const angleFor = (k, open) => (open ? OPEN_ANG : 0) * (k === north ? -1 : 1);
+    let ang = 0, target = 0, anim = null;
+    const handle = {
+        isOpen: false, silent: false,
+        setOpen(v) {
+            if (v === this.isOpen) return;
+            this.isOpen = v;
+            target = v ? OPEN_ANG : 0;
+            if (!this.silent) { try { audio.door("room", xm, 0.4, zc, v); } catch (e) { /* no sound is not an error */ } }
+            if (!anim) {
+                let last = performance.now();
+                anim = setInterval(() => {
+                    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+                    const d = target - ang, st = 2.4 * dt;
+                    ang = Math.abs(d) <= st ? target : ang + Math.sign(d) * st;
+                    for (const k of leaves) k.pivot.rotation.x = (k === north ? -1 : 1) * ang;
+                    if (ang === target) { clearInterval(anim); anim = null; }
+                }, 16);
+            }
+        },
+        toggle() { this.setOpen(!this.isOpen); }
+    };
+    // the rusty padlock (until the key has been used), in the middle of the two leaves
+    const lock = flat(0.1, 0.07, 0.12, xm - L * 0.4, 0.04, zc, g, iron);
+    // ---- the stairwell: there is NO floor in the opening while the hatch is open; closed, the leaves are the floor ----
     const hole = { x0: HOLE.x0, x1: HOLE.x1, z0: HOLE.z0, z1: HOLE.z1, on: false };
     cs.holes.push(hole);
-    const OPEN = Math.PI;                     // the leaves fall flat, upside down, onto the floor
-    let ang = 0, target = 0, raf = 0;
-    const apply = () => {
-        leafW.rotation.z = ang; leafE.rotation.z = -ang;
-        leafW.position.y = leafE.position.y = 0.07 * ang / OPEN;     // so that they lie ON the floor, not in it
-    };
-    const stepAnim = () => {
-        raf = 0;
-        const d = target - ang;
-        if (Math.abs(d) < 0.01) { ang = target; apply(); return; }
-        ang += d * 0.12;
-        apply();
-        raf = requestAnimationFrame(stepAnim);
-    };
     const unlocked = () => inventory.flag("cellar_unlocked");
-    const refresh = () => { lock.visible = !unlocked(); hole.on = lidOpen; target = lidOpen ? OPEN : 0; if (!lidOpen) ang = 0; apply(); };
+    const refresh = () => { lock.visible = !unlocked() && !handle.isOpen; };
     const setLid = (open, withSound) => {
         if (lidOpen === open) return;
         lidOpen = open;
+        const was = handle.silent; handle.silent = !withSound; handle.setOpen(open); handle.silent = was;
         hole.on = open;
-        target = open ? OPEN : 0;
-        if (withSound) audio.door("room", HATCH.x, 0, HATCH.z, open);
-        if (!raf) raf = requestAnimationFrame(stepAnim);
+        refresh();
+    };
+    // you cannot shut the hatch while you are standing on the steps below it
+    const someoneBelow = () => {
+        const pl = getPlayer();
+        if (!pl || !pl.pos) return false;
+        return pl.pos.x > HOLE.x0 - 0.3 && pl.pos.x < STEPS_X1 + 1 && Math.abs(pl.pos.z - zc) < hw + 0.4 && (pl.pos.y - (pl.playerHeight || 1.7)) < -0.35;
     };
     refresh();
-    inventory.resetHooks.push(() => { lidOpen = false; refresh(); });
+    inventory.resetHooks.push(() => { setLid(false, false); refresh(); });
     hatchApi.setLid = setLid;
-    // once it is open it stays open: you just walk down the steps
-    trig.userData.enabled = () => !lidOpen;
-    trig.userData.getPrompt = () => {
-        if (!unlocked()) {
-            return inventory.has("cellar_key")
-                ? "Press E - Unlock the trapdoor"
-                : "Press E - Try the trapdoor";
-        }
-        return "Press E - Open the trapdoor";
+    const prompt = () => {
+        if (!unlocked()) return inventory.has("cellar_key") ? "Press E - Unlock the cellar hatch" : "Press E - Try the cellar hatch";
+        return "Press E - " + (handle.isOpen ? "Close" : "Open") + " the cellar hatch";
     };
-    trig.userData.interact = () => {
-        if (lidOpen) return;
+    const interact = () => {
         if (!unlocked()) {
             if (inventory.has("cellar_key")) {
                 inventory.remove("cellar_key");
@@ -246,25 +252,35 @@ function buildHatch(scene, collisionSystem, interaction) {
                 inventory.say("The key turns. The old padlock falls open.");
             }
             else {
-                inventory.say(
-                    "Locked. The padlock is old and rusted - " +
-                    "there must be a key somewhere."
-                );
+                inventory.say("Locked. The padlock is old and rusted - there must be a key somewhere.");
             }
             audio.doorLocked();
             refresh();
             return;
         }
-        lock.visible = false;
-        setLid(true, true);
-        inventory.say("Stone steps lead down into the dark. Walk down.", 3);
+        if (handle.isOpen && someoneBelow()) { inventory.say("You cannot close the hatch from the steps.", 2); return; }
+        setLid(!handle.isOpen, true);
+        if (handle.isOpen) inventory.say("Stone steps lead down into the dark. You can close the hatch again.", 3);
     };
+    for (const k of leaves) {
+        k.leaf.userData.pivot = k.pivot;
+        k.leaf.userData.isOpen = false;
+        k.leaf.userData.getPrompt = prompt;
+        k.leaf.userData.interact = () => { interact(); for (const o of leaves) o.leaf.userData.isOpen = handle.isOpen; };
+        interaction.add(k.leaf);
+    }
     cutFloor();
     carve();
     {
         // the world is built in several steps: try a few more times
-        let tries = 0;
-        const iv = setInterval(() => { if (!floorCutDone) cutFloor(); carve(); if (++tries > 60) clearInterval(iv); }, 500);
+        // (v57) the scan walks every mesh of the scene, so it runs only a few times, and stops as soon as it finds nothing new
+        let tries = 0, quiet = 0;
+        const iv = setInterval(() => {
+            if (!floorCutDone) cutFloor();
+            const n = carve();
+            quiet = (floorCutDone && !n) ? quiet + 1 : 0;
+            if (++tries > 24 || quiet >= 3) clearInterval(iv);
+        }, 1500);
     }
 }
 const hatchApi = { setLid: () => {} };
@@ -711,6 +727,37 @@ function buildRoom(scene, collisionSystem, interaction) {
     });
 
     // (v51: Ramu's tin box now stands in the BOX ROOM, behind the second door of the junction room)
+        // ---- (v55) MORE THINGS DOWN HERE + hiding places ----
+    hideSpot(R, {
+        x: wx, z: wz, w: 0.95, h: 2.0, d: 1.55, camY: 1.35,
+        label: "inside the old wardrobe",
+        exits: [[wx - 1.1, wz], [wx - 1.1, wz + 0.9], [wx - 1.1, wz - 0.9]]
+    });
+    hideSpot(R, {
+        x: tx, z: tz, w: 1.7, h: 0.8, d: 1.0, camY: 0.35,
+        label: "under the table",
+        exits: [[tx, tz - 1.15], [tx - 1.3, tz], [tx + 1.3, tz - 0.2]]
+    });
+    // barrels in the south-east corner (the doorway is in the west wall: keep it free)
+    for (const [bx, bz] of [[HX - 0.5, HZ - 0.5], [HX - 0.5, 2.05]]) {
+        R.cyl(wood, 0.62, 0.9, bx, 0, bz);
+        R.cyl(iron, 0.65, 0.04, bx, 0.22, bz);
+        R.cyl(iron, 0.65, 0.04, bx, 0.62, bz);
+        R.collider(0.66, 0.9, 0.66, bx, 0, bz);
+    }
+    // an old rug in the middle (flat: you walk over it), candle stubs on the table, a skull on the shelf, bones
+    R.box(cloth, 2.2, 0.02, 1.6, 0.2, 0, 0.2, { ry: 0.12 });
+    for (const [cx, cz] of [[tx - 0.45, tz + 0.1], [tx + 0.3, tz - 0.15]]) {
+        R.cyl(wax, 0.06, 0.14, cx, 0.81, cz);
+        R.sph(flame, 0.035, cx, 0.98, cz);
+    }
+    R.sph(bone, 0.17, -HX + 0.32, 1.16, 0.55);
+    R.box(bone, 0.5, 0.03, 0.05, HX - 0.6, 0.02, 2.4, { ry: 0.5 });
+    R.box(bone, 0.4, 0.03, 0.05, HX - 0.9, 0.02, 2.6, { ry: -0.3 });
+    // chains hanging from the ceiling (high: you can walk under them)
+    for (const [hx, hz] of [[-1.2, -1.4], [1.3, -0.8], [-0.4, 1.4]]) {
+        for (let k = 0; k < 7; k++) R.box(iron, 0.03, 0.12, 0.03, hx, 3.55 - k * 0.14, hz + (k % 2) * 0.01);
+    }
     // ---- one weak bulb that flickers ----
     bulb(R, 0, 0.2, true, "U", { y: 3.0, top: 3.65 });
 
@@ -736,7 +783,7 @@ function buildPassage(scene, cs, interaction, ctx, mat) {
     for (let i = 0; i < STEP.n - 1; i++) {
         const top = -STEP.rise * (i + 1), h = top - FLOOR;
         const s = new THREE.Mesh(U.box, stone);
-        s.scale.set(STEP.run, h, 1.2);
+        s.scale.set(STEP.run, h, 1.3);
         s.position.set(STEP.x0 + STEP.run * (i + 0.5), h / 2, zS);       // (local to the passage group, whose y 0 is the cellar floor)
         s.userData.isStair = true;
         stepGroup.add(s);
@@ -744,8 +791,8 @@ function buildPassage(scene, cs, interaction, ctx, mat) {
     }
     // the shaft round the steps (walls you cannot walk through)
     const sx0 = STEP.x0 - 0.1, sx1 = STEPS_X1 + 0.3;
-    for (const dz of [-0.7, 0.7]) wallBox(sx1 - sx0, 4.1, 0.2, (sx0 + sx1) / 2, -0.15, zS + dz);
-    wallBox(0.2, 4.1, 1.6, sx0 - 0.1, -0.15, zS);
+    for (const dz of [-0.75, 0.75]) wallBox(sx1 - sx0, 4.1, 0.2, (sx0 + sx1) / 2, -0.15, zS + dz);
+    wallBox(0.2, 4.1, 1.7, sx0 - 0.1, -0.15, zS);
     // the roof of the steps: flat just under the hostel floor (east of the opening), then falling with the steps
     const fx0 = HOLE.x1 - 0.05;
     const fx1 = STEP.x0 + (2.6 + 0.12) / (STEP.rise / STEP.run);
@@ -792,7 +839,32 @@ const stainM = new THREE.MeshBasicMaterial({ color: 0x050706, transparent: true,
     wallBox(bx0 - (J.x0 - 0.3), jh, 0.3, ((J.x0 - 0.3) + bx0) / 2, 0, J.z1 + 0.15);
     wallBox((J.x1 + 0.3) - bx1, jh, 0.3, (bx1 + (J.x1 + 0.3)) / 2, 0, J.z1 + 0.15);
     P.box(stone, DW, jh - 3.0, 0.3, DOOR_B.x, 3.0, J.z1 + 0.15);
-    wallBox(0.3, jh, 1.3, J.x1 + 0.15, 0, 12.65);                                                                                   // east wall: the puzzle room's own wall covers z 5.2 .. 12.0
+    // (v55) the east wall of the junction has a doorway (the second door) and an 8 m TUNNEL behind it leads to the puzzle room
+    {
+        const dz0 = DOOR_A.z - 0.75, dz1 = DOOR_A.z + 0.75;
+        wallBox(0.3, jh, dz0 - (J.z0 - 0.3), J.x1 + 0.15, 0, ((J.z0 - 0.3) + dz0) / 2);
+        wallBox(0.3, jh, (J.z1 + 0.3) - dz1, J.x1 + 0.15, 0, (dz1 + (J.z1 + 0.3)) / 2);
+        P.box(stone, 0.3, jh - 3.0, dz1 - dz0, J.x1 + 0.15, 3.0, DOOR_A.z);
+        // the tunnel between the two rooms
+        const lx0 = J.x1 + 0.3, lx1 = LINK.x1 + 0.3, lL = lx1 - lx0, lC = (lx0 + lx1) / 2, lz = LINK.z;
+        for (const dz of [-1.05, 1.05]) wallBox(lL, 2.8, 0.3, lC, 0, lz + dz);
+        wallBox(lL, 0.3, 2.4, lC, 2.6, lz);
+        P.box(floorM, lL, 0.1, LINK.hw * 2, lC, -0.1, lz);
+                cs.platforms.push({ x0: lx0, x1: lx1 + 0.2, z0: lz - LINK.hw, z1: lz + LINK.hw, y: FLOOR });
+        // timber frames, cobwebs, puddles, a bulb, an old iron pipe on the wall (high up: nothing in the walkway)
+        for (let x = lx0 + 1.5; x < lx1 - 1; x += 3) {
+            for (const dz of [-0.82, 0.82]) P.box(darkWood, 0.16, 2.45, 0.16, x, 0, lz + dz);
+            P.box(darkWood, 0.18, 0.16, 1.8, x, 2.42, lz);
+            if (rr() < 0.6) placeWeb(P, x, 2.3, lz + (rr() < 0.5 ? -0.8 : 0.8), 0.9, 0);
+        }
+        P.box(iron, lL, 0.09, 0.09, lC, 2.05, lz + 0.86);
+        for (let x = lx0 + 1; x < lx1 - 0.5; x += 2.6) P.decal(puddleM, 0.6 + rr() * 0.6, 0.5, x, lz + (rr() - 0.5) * 0.8, rr() * 3);
+        // a few old things along the wall of the tunnel (against the wall, the middle stays free)
+        P.box(wood, 0.55, 0.45, 0.4, lx0 + 2.2, 0, lz - 0.68); P.collider(0.6, 0.5, 0.42, lx0 + 2.2, 0, lz - 0.68);
+        P.cyl(wood, 0.45, 0.7, lx0 + 5.6, 0, lz + 0.58); P.collider(0.48, 0.7, 0.48, lx0 + 5.6, 0, lz + 0.58);
+        P.cyl(iron, 0.49, 0.04, lx0 + 5.6, 0.3, lz + 0.58);
+        bulb(P, lC, lz, rr() < 0.25, "U", { y: 2.3, top: 2.6 });
+    }
     wallBox(J.x1 - J.x0 + 0.6, 0.3, J.z1 - J.z0 + 0.6, (J.x0 - 0.3 + J.x1 + 0.3) / 2, JH, (J.z0 + J.z1) / 2);                       // ceiling
     cs.platforms.push({ x0: J.x0 - 0.1, x1: J.x1 + 0.4, z0: J.z0, z1: J.z1 + 0.3, y: FLOOR });
     // dressing: crates, barrels, a bench, rope, a rusted bucket, timber beams, webs, puddles
@@ -802,12 +874,27 @@ const stainM = new THREE.MeshBasicMaterial({ color: 0x050706, transparent: true,
     P.cyl(wood, 0.6, 0.85, J.x1 - 0.5, 0, J.z0 + 0.55); P.collider(0.62, 0.85, 0.62, J.x1 - 0.5, 0, J.z0 + 0.55);
     for (const yy of [0.2, 0.62]) P.cyl(iron, 0.63, 0.04, J.x1 - 0.5, yy, J.z0 + 0.55);
     P.cyl(wood, 0.6, 0.85, J.x1 - 1.2, 0, J.z0 + 0.4); P.collider(0.62, 0.85, 0.62, J.x1 - 1.2, 0, J.z0 + 0.4);
-    P.box(darkWood, 1.6, 0.06, 0.4, J.x0 + 1.8, 0.45, J.z1 - 0.3); P.box(darkWood, 0.06, 0.45, 0.36, J.x0 + 1.05, 0, J.z1 - 0.3); P.box(darkWood, 0.06, 0.45, 0.36, J.x0 + 2.55, 0, J.z1 - 0.3);
-    P.collider(1.6, 0.5, 0.45, J.x0 + 1.8, 0, J.z1 - 0.3);
-    P.cyl(rust, 0.28, 0.3, J.x1 - 0.5, 0, J.z1 - 0.45);
+    // (v55) the low bench in front of the second door is gone: the doorway is free
+
+        P.cyl(rust, 0.28, 0.3, J.x1 - 0.5, 0, J.z1 - 0.45);
+    // (v55) a tall old cabinet against the south wall (west of the second door): you can HIDE inside it
+    {
+        const kx = J.x0 + 0.7, kz = J.z1 - 0.38;
+        P.box(darkWood, 1.0, 1.9, 0.6, kx, 0, kz);
+        P.box(wood, 0.46, 1.7, 0.03, kx - 0.25, 0.1, kz - 0.32);
+        P.box(wood, 0.46, 1.7, 0.03, kx + 0.25, 0.1, kz - 0.32);
+        P.box(iron, 0.03, 0.2, 0.03, kx - 0.04, 0.95, kz - 0.35);
+        P.box(iron, 0.03, 0.2, 0.03, kx + 0.04, 0.95, kz - 0.35);
+        P.collider(1.05, 1.9, 0.65, kx, 0, kz);
+        hideSpot(P, {
+            x: kx, z: kz - 0.1, w: 1.2, h: 2.0, d: 0.95, camY: 1.35,
+            label: "inside the old cabinet",
+            exits: [[kx, kz - 1.2], [kx + 0.9, kz - 1.0], [kx - 0.3, kz - 1.6]]
+        });
+    }
     P.box(mat.sack || mat.card || wood, 0.8, 0.14, 0.6, J.x1 - 1.6, 0, J.z1 - 0.5, { ry: 0.4 });
-    for (const x of [J.x0 + 1.3, J.x0 + 2.7]) { P.box(darkWood, 0.2, JH, 0.2, x, 0, (J.z0 + J.z1) / 2 - 0.0); }
-    P.box(darkWood, J.x1 - J.x0, 0.2, 0.2, (J.x0 + J.x1) / 2, JH - 0.2, (J.z0 + J.z1) / 2);
+    // (v55) the two timber posts and the beam in the middle of the junction room are gone: nothing stands in the way
+    
     placeWeb(P, J.x0 + 0.05, 3.0, J.z0 + 0.9, 1.4, Math.PI / 2);
     placeWeb(P, J.x1 - 0.05, 3.0, J.z1 - 0.9, 1.4, -Math.PI / 2);
     P.decal(puddleM, 1.2, 0.9, (J.x0 + J.x1) / 2 + 0.5, (J.z0 + J.z1) / 2 + 1.0, 0.4);
@@ -838,7 +925,20 @@ const stainM = new THREE.MeshBasicMaterial({ color: 0x050706, transparent: true,
     cs.platforms.push({ x0: B.x0, x1: B.x1, z0: B.z0 - 0.2, z1: B.z1, y: FLOOR });
     // Ramu's hideout: a mat, a low crate-table, a stool, a candle stub, two of his drawings
     const matM = new THREE.MeshStandardMaterial({ color: 0x6b5b45, roughness: 1 });
-    P.box(matM, 1.7, 0.03, 1.1, bcx + 0.2, 0, bcz + 0.3, { ry: 0.15 });
+        P.box(matM, 1.7, 0.03, 1.1, bcx + 0.2, 0, bcz + 0.3, { ry: 0.15 });
+    // (v55) Ramu's little bed (old cot, thin mattress, a blanket) and a big crate you can HIDE in
+    P.box(wood, 0.8, 0.28, 1.9, B.x0 + 0.5, 0, bcz - 0.5);
+    P.box(matM, 0.74, 0.1, 1.8, B.x0 + 0.5, 0.28, bcz - 0.5);
+    P.box(darkWood, 0.76, 0.06, 0.8, B.x0 + 0.5, 0.38, bcz - 0.05, { ry: 0.05 });
+    P.collider(0.85, 0.45, 1.95, B.x0 + 0.5, 0, bcz - 0.5);
+    P.box(wood, 0.9, 1.0, 0.9, B.x1 - 0.5, 0, B.z0 + 0.55);
+    P.box(darkWood, 0.92, 0.06, 0.92, B.x1 - 0.5, 1.0, B.z0 + 0.55);
+    P.collider(0.95, 1.05, 0.95, B.x1 - 0.5, 0, B.z0 + 0.55);
+    hideSpot(P, {
+        x: B.x1 - 0.5, z: B.z0 + 0.55, w: 1.15, h: 1.3, d: 1.15, camY: 0.7,
+        label: "inside the big crate",
+        exits: [[B.x1 - 1.5, B.z0 + 0.9], [B.x1 - 1.5, B.z0 + 1.7]]
+    });
     P.box(wood, 0.8, 0.45, 0.5, B.x1 - 0.8, 0, B.z1 - 0.6); P.collider(0.85, 0.5, 0.55, B.x1 - 0.8, 0, B.z1 - 0.6);
     P.box(darkWood, 0.34, 0.04, 0.34, B.x1 - 1.9, 0.38, B.z1 - 0.7); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) P.box(darkWood, 0.04, 0.38, 0.04, B.x1 - 1.9 + a * 0.13, 0, B.z1 - 0.7 + b * 0.13);
     P.cyl(M().dark, 0.07, 0.1, B.x1 - 0.8, 0.45, B.z1 - 0.6);

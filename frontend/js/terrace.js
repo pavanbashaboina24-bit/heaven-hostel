@@ -17,7 +17,7 @@ import { addStation } from "./puzzles.js";
 import { inventory, addPickup, addReadable } from "./inventory.js";
 import { theCase } from "./gen.js";
 import { addLeverSecret } from "./secrets.js";
-import { DZ, BUILDING_Z0, BUILDING_Z1 } from "./layout.js";
+import { DZ, BUILDING_Z0, BUILDING_Z1, inVoid } from "./layout.js";
 
 
 // ======================================================
@@ -34,7 +34,11 @@ const WALL_H = 3.2;
 
 const ROOF_Y = 3.4;          // roof top, relative to the terrace
 
-const LADDER_Z = -10;
+// (v57) the room stands in the MIDDLE of the strip between the north wall (z -20.5) and the edge of the garden (z -6.25),
+// so its door is not close to the edge: everything of the room is moved this far north
+const OZ = -3.4;
+
+const LADDER_Z = -10 + OZ;
 
 
 function netPanel(R, x0, z0, x1, z1, height) {
@@ -159,7 +163,7 @@ export function buildTerrace(
 
     const m = M();
 
-    const rng = mulberry32(1313);
+    const rng = mulberry32((Math.random() * 4294967296) >>> 0);      // (v57) different in every game
 
     const ctx = {
         scene,
@@ -173,23 +177,26 @@ export function buildTerrace(
 
     buildNets(R);
 
+    // the room (walls, roof, ladder, furniture) is built round its own origin, moved OZ to the north
+    const RR = newBuilder(ctx, 0, TERRACE_Y, OZ);
+
     // ----------------------------------------------------
     // ROOM WALLS
     // ----------------------------------------------------
-    R.solid(8.25, WALL_H, 0.25, 0, 0, -12.5);
+    RR.solid(8.25, WALL_H, 0.25, 0, 0, -12.5);
 
-    R.solid(0.25, WALL_H, 5.25, -4, 0, -10);
+    RR.solid(0.25, WALL_H, 5.25, -4, 0, -10);
 
-    R.solid(0.25, WALL_H, 5.25, 4, 0, -10);
+    RR.solid(0.25, WALL_H, 5.25, 4, 0, -10);
 
-    R.solid(3.425, WALL_H, 0.25, -2.4125, 0, -7.5);
+    RR.solid(3.425, WALL_H, 0.25, -2.4125, 0, -7.5);
 
-    R.solid(3.425, WALL_H, 0.25, 2.4125, 0, -7.5);
+    RR.solid(3.425, WALL_H, 0.25, 2.4125, 0, -7.5);
 
-    R.solid(1.4, 0.2, 0.25, 0, 3.0, -7.5);
+    RR.solid(1.4, 0.2, 0.25, 0, 3.0, -7.5);
 
     // door
-    makeDoor(0, TERRACE_Y, -7.5);
+    makeDoor(0, TERRACE_Y, -7.5 + OZ);
 
     // ----------------------------------------------------
     // ROOF  (you can walk on it)
@@ -202,39 +209,39 @@ export function buildTerrace(
 
     roof.position.set(0, WALL_H + 0.1, -10);
 
-    R.group.add(roof);
+    RR.group.add(roof);
 
     collisionSystem.platforms.push({
         x0: -4.25, x1: 4.25,
-        z0: -12.75, z1: -7.25,
+        z0: -12.75 + OZ, z1: -7.25 + OZ,
         y: TERRACE_Y + ROOF_Y
     });
 
     // low wall round the roof (gap at the ladder)
-    R.solid(8.5, 0.5, 0.15, 0, ROOF_Y, -12.7);
+    RR.solid(8.5, 0.5, 0.15, 0, ROOF_Y, -12.7);
 
-    R.solid(8.5, 0.5, 0.15, 0, ROOF_Y, -7.3);
+    RR.solid(8.5, 0.5, 0.15, 0, ROOF_Y, -7.3);
 
-    R.solid(0.15, 0.5, 5.5, -4.2, ROOF_Y, -10);
+    RR.solid(0.15, 0.5, 5.5, -4.2, ROOF_Y, -10);
 
-    R.solid(0.15, 0.5, 2.1, 4.2, ROOF_Y, -11.65);
+    RR.solid(0.15, 0.5, 2.1, 4.2, ROOF_Y, -11.65);
 
-    R.solid(0.15, 0.5, 2.1, 4.2, ROOF_Y, -8.35);
+    RR.solid(0.15, 0.5, 2.1, 4.2, ROOF_Y, -8.35);
 
     // water tank + antenna on the roof
-    R.cyl(getTankMaterial(), 1.5, 1.3, -1.8, ROOF_Y + 0.4, -10.6);      // (v34) weathered charcoal tank (same size and place)
+    RR.cyl(getTankMaterial(), 1.5, 1.3, -1.8, ROOF_Y + 0.4, -10.6);      // (v34) weathered charcoal tank (same size and place)
 
     for (const dx of [-0.5, 0.5]) {
         for (const dz of [-0.5, 0.5]) {
 
-            R.box(getRustIronMaterial(), 0.07, 0.4, 0.07, -1.8 + dx, ROOF_Y, -10.6 + dz);
+            RR.box(getRustIronMaterial(), 0.07, 0.4, 0.07, -1.8 + dx, ROOF_Y, -10.6 + dz);
         }
     }
 
-    R.collider(1.6, 1.7, 1.6, -1.8, ROOF_Y, -10.6);
+    RR.collider(1.6, 1.7, 1.6, -1.8, ROOF_Y, -10.6);
 
     // climb inside the tank on the roof to hide
-    hideSpot(R, {
+    hideSpot(RR, {
         x: -1.8, z: -10.6, w: 1.72, h: 2.0, ty: ROOF_Y + 1.0, d: 1.72,
         baseY: ROOF_Y, camY: 1.2, label: "inside the tank",
         exits: [
@@ -242,11 +249,11 @@ export function buildTerrace(
         ]
     });
 
-    R.cyl(getRustIronMaterial(), 0.05, 2.8, 2.6, ROOF_Y, -8.3);
+    RR.cyl(getRustIronMaterial(), 0.05, 2.8, 2.6, ROOF_Y, -8.3);
 
     const blinkMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
 
-    R._m(U.sph, blinkMat, 0.14, 0.14, 0.14, 2.6, ROOF_Y + 2.85, -8.3, { keep: true });
+    RR._m(U.sph, blinkMat, 0.14, 0.14, 0.14, 2.6, ROOF_Y + 2.85, -8.3, { keep: true });
 
     anim.flick.push({ mat: blinkMat, type: "blink", phase: 1.3 });
 
@@ -294,7 +301,7 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
     // ----------------------------------------------------
 
     // one dim warm bulb
-    bulb(R, 0, -10, false, "T-R", {
+    bulb(RR, 0, -10, false, "T-R", {
         y: 2.55, top: 3.2, color: 0xb4bfcc, light: 0xa4b4c8
     });
 
@@ -305,71 +312,71 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
     const lampM = new THREE.MeshBasicMaterial({ color: 0xb4bfcc });
 
     // ---- the owner's iron bed, along the east wall ----
-    R.box(m.iron, 1.05, 0.06, 2.05, 3.3, 0.3, -10.95);
+    RR.box(m.iron, 1.05, 0.06, 2.05, 3.3, 0.3, -10.95);
 
     for (const bx of [2.82, 3.78]) {
         for (const bz of [-11.93, -9.97]) {
-            R.box(m.iron, 0.05, 0.3, 0.05, bx, 0, bz);
+            RR.box(m.iron, 0.05, 0.3, 0.05, bx, 0, bz);
         }
     }
 
-    R.box(m.iron, 1.05, 0.75, 0.05, 3.3, 0.3, -11.97);
-    R.box(m.iron, 1.05, 0.45, 0.05, 3.3, 0.3, -9.95);
-    R.box(m.mattress, 0.98, 0.18, 1.95, 3.3, 0.36, -10.95);
-    R.box(m.pillow, 0.6, 0.1, 0.36, 3.3, 0.54, -11.65);
-    R.box(m.blanket, 0.98, 0.05, 1.15, 3.3, 0.54, -10.35, { rz: 0.02 });
-    R.collider(1.1, 0.8, 2.1, 3.3, 0, -10.95);
+    RR.box(m.iron, 1.05, 0.75, 0.05, 3.3, 0.3, -11.97);
+    RR.box(m.iron, 1.05, 0.45, 0.05, 3.3, 0.3, -9.95);
+    RR.box(m.mattress, 0.98, 0.18, 1.95, 3.3, 0.36, -10.95);
+    RR.box(m.pillow, 0.6, 0.1, 0.36, 3.3, 0.54, -11.65);
+    RR.box(m.blanket, 0.98, 0.05, 1.15, 3.3, 0.54, -10.35, { rz: 0.02 });
+    RR.collider(1.1, 0.8, 2.1, 3.3, 0, -10.95);
 
     // ---- writing desk + chair, by the east wall near the door ----
-    R.box(oakM, 0.9, 0.06, 1.5, 3.3, 0.72, -8.7);
+    RR.box(oakM, 0.9, 0.06, 1.5, 3.3, 0.72, -8.7);
 
     for (const dx of [-0.4, 0.4]) {
         for (const dz of [-0.7, 0.7]) {
-            R.box(oakM, 0.06, 0.72, 0.06, 3.3 + dx, 0, -8.7 + dz);
+            RR.box(oakM, 0.06, 0.72, 0.06, 3.3 + dx, 0, -8.7 + dz);
         }
     }
 
-    R.box(oakM, 0.82, 0.2, 0.4, 3.3, 0.5, -8.7);                    // drawer box under the top
-    R.collider(0.95, 0.8, 1.55, 3.3, 0, -8.7);
+    RR.box(oakM, 0.82, 0.2, 0.4, 3.3, 0.5, -8.7);                    // drawer box under the top
+    RR.collider(0.95, 0.8, 1.55, 3.3, 0, -8.7);
 
-    chair(R, 2.35, -8.7, false);
+    chair(RR, 2.35, -8.7, false);
 
     // on the desk: a stack of old files, an open register, a table lamp
-    R.box(fileM, 0.3, 0.12, 0.22, 3.4, 0.78, -9.15, { ry: 0.12 });
-    R.box(m.paper, 0.3, 0.02, 0.22, 3.38, 0.9, -9.14, { ry: -0.1 });
-    R.box(oakM, 0.28, 0.03, 0.38, 3.2, 0.78, -8.55, { ry: 0.3 });
-    R.box(m.paper, 0.26, 0.015, 0.17, 3.14, 0.81, -8.55, { ry: 0.3 });
-    R.box(m.paper, 0.26, 0.015, 0.17, 3.27, 0.81, -8.62, { ry: 0.3 });
-    R.cyl(brassM, 0.12, 0.03, 3.5, 0.78, -8.15);                     // lamp base
-    R.cyl(brassM, 0.025, 0.28, 3.5, 0.78, -8.15);                    // lamp stem
-    R.cyl(lampM, 0.2, 0.15, 3.5, 1.04, -8.15);                       // lamp shade (glows a little)
+    RR.box(fileM, 0.3, 0.12, 0.22, 3.4, 0.78, -9.15, { ry: 0.12 });
+    RR.box(m.paper, 0.3, 0.02, 0.22, 3.38, 0.9, -9.14, { ry: -0.1 });
+    RR.box(oakM, 0.28, 0.03, 0.38, 3.2, 0.78, -8.55, { ry: 0.3 });
+    RR.box(m.paper, 0.26, 0.015, 0.17, 3.14, 0.81, -8.55, { ry: 0.3 });
+    RR.box(m.paper, 0.26, 0.015, 0.17, 3.27, 0.81, -8.62, { ry: 0.3 });
+    RR.cyl(brassM, 0.12, 0.03, 3.5, 0.78, -8.15);                     // lamp base
+    RR.cyl(brassM, 0.025, 0.28, 3.5, 0.78, -8.15);                    // lamp stem
+    RR.cyl(lampM, 0.2, 0.15, 3.5, 1.04, -8.15);                       // lamp shade (glows a little)
 
     // ---- the almirah (cupboard) on the west wall ----
-    R.box(m.almirah, 0.55, 1.9, 1.1, -3.6, 0, -10.4);
-    R.collider(0.6, 1.9, 1.15, -3.6, 0, -10.4);
+    RR.box(m.almirah, 0.55, 1.9, 1.1, -3.6, 0, -10.4);
+    RR.collider(0.6, 1.9, 1.15, -3.6, 0, -10.4);
 
     // ---- the register cabinet at the back wall: PUZZLE - the seven registers ----
-    R.box(oakM, 2.1, 0.8, 0.5, 0, 0, -12.2);
-    R.collider(2.1, 0.8, 0.5, 0, 0, -12.2);
+    RR.box(oakM, 2.1, 0.8, 0.5, 0, 0, -12.2);
+    RR.collider(2.1, 0.8, 0.5, 0, 0, -12.2);
 
     const spine = [0x5b2b24, 0x2b4a3e, 0x2e3a5b, 0x6a5a2c, 0x4a2f4a, 0x3d3d3d, 0x6b4a2a];
 
     for (let i = 0; i < 7; i++) {
 
-        R.box(new THREE.MeshStandardMaterial({ color: spine[i], roughness: 0.9 }),
+        RR.box(new THREE.MeshStandardMaterial({ color: spine[i], roughness: 0.9 }),
             0.15, 0.34 + (i % 3) * 0.02, 0.26, -0.9 + i * 0.3, 0.8, -12.2, { rz: i === 3 ? 0.08 : 0 });
     }
 
-    addStation(R.interaction, R.group, {
+    addStation(RR.interaction, RR.group, {
         id: "candles", label: "Look at the seven registers",
         x: 0, y: 1.0, z: -11.45, sx: 2.4, sy: 0.9, sz: 1.0
     });
 
     // a wall shelf with more old files above the registers
-    R.box(oakM, 1.9, 0.04, 0.28, 0, 1.25, -12.3);
+    RR.box(oakM, 1.9, 0.04, 0.28, 0, 1.25, -12.3);
 
     for (let i = 0; i < 5; i++) {
-        R.box(fileM, 0.12, 0.26, 0.2, -0.7 + i * 0.32, 1.29, -12.3, { rz: i === 2 ? -0.1 : 0 });
+        RR.box(fileM, 0.12, 0.26, 0.2, -0.7 + i * 0.32, 1.29, -12.3, { rz: i === 2 ? -0.1 : 0 });
     }
 
     // old photographs of boarders, a wall clock that stopped
@@ -400,8 +407,8 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
 
         for (const px of [-0.8, 0.0, 0.8]) {
 
-            R.box(oakM, 0.46, 0.58, 0.03, px, 1.62, -12.38);
-            R.pln(pm, 0.38, 0.5, px, 1.9, -12.355, { keep: true });
+            RR.box(oakM, 0.46, 0.58, 0.03, px, 1.62, -12.38);
+            RR.pln(pm, 0.38, 0.5, px, 1.9, -12.355, { keep: true });
         }
     }
 
@@ -421,36 +428,36 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
     });
 
     if (clockTex) {
-        R.pln(new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.8 }), 0.5, 0.5, 1.45, 2.4, -12.36, { keep: true });
+        RR.pln(new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.8 }), 0.5, 0.5, 1.45, 2.4, -12.36, { keep: true });
     }
 
     // storage boxes in the corner
-    R.box(boxM, 0.6, 0.4, 0.5, 2.1, 0, -12.0, { ry: 0.05 });
-    R.box(boxM, 0.5, 0.35, 0.45, 2.15, 0.4, -12.0, { ry: -0.12 });
-    R.box(boxM, 0.55, 0.38, 0.5, 1.45, 0, -11.95, { ry: 0.1 });
-    R.collider(1.3, 0.9, 0.7, 1.9, 0, -12.0);
+    RR.box(boxM, 0.6, 0.4, 0.5, 2.1, 0, -12.0, { ry: 0.05 });
+    RR.box(boxM, 0.5, 0.35, 0.45, 2.15, 0.4, -12.0, { ry: -0.12 });
+    RR.box(boxM, 0.55, 0.38, 0.5, 1.45, 0, -11.95, { ry: 0.1 });
+    RR.collider(1.3, 0.9, 0.7, 1.9, 0, -12.0);
 
     // one chair knocked over (the owner left in a hurry)
-    chair(R, -1.0, -9.7, true);
+    chair(RR, -1.0, -9.7, true);
 
     // puzzle 3: the fuse box on the wall beside the door (inside)
-    R.box(m.iron, 0.7, 0.9, 0.1, -1.9, 1.15, -7.72);
+    RR.box(m.iron, 0.7, 0.9, 0.1, -1.9, 1.15, -7.72);
     for (let i = 0; i < 6; i++) {
-        R.box(m.dark, 0.05, 0.14, 0.06, -2.12 + i * 0.085, 1.25, -7.65);
+        RR.box(m.dark, 0.05, 0.14, 0.06, -2.12 + i * 0.085, 1.25, -7.65);
     }
-    R.box(m.wood, 0.1, 0.35, 0.06, -1.9, 0.95, -7.65);
-    addStation(R.interaction, R.group, {
+    RR.box(m.wood, 0.1, 0.35, 0.06, -1.9, 0.95, -7.65);
+    addStation(RR.interaction, RR.group, {
         id: "fuse", label: "Open the fuse box",
         x: -1.9, y: 1.15, z: -7.85, sx: 0.8, sy: 1.0, sz: 0.5
     });
 
     // puzzle 8: the lever without a handle + the hidden wall cupboard (secrets.js)
-    addLeverSecret(R);
+    addLeverSecret(RR);
 
     // boarded window on the north wall
     for (let i = 0; i < 3; i++) {
 
-        R.box(
+        RR.box(
             m.wood, 1.3, 0.14, 0.05,
             2.6, 1.3 + i * 0.28, -12.34,
             { rz: (i - 1) * 0.08 }
@@ -458,22 +465,22 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
     }
 
     // a place to hide
-    cabinet(R, -3.56, -8.2, Math.PI / 2);
+    cabinet(RR, -3.56, -8.2, Math.PI / 2);
 
     // webs and spiders
-    placeWeb(R, -3.84, 2.7, -12.2, 1.5, Math.PI / 2);
+    placeWeb(RR, -3.84, 2.7, -12.2, 1.5, Math.PI / 2);
 
-    placeWeb(R, 3.84, 2.8, -7.9, 1.5, -Math.PI / 2);
+    placeWeb(RR, 3.84, 2.8, -7.9, 1.5, -Math.PI / 2);
 
-    placeWeb(R, 0.0, 2.9, -12.36, 1.6, 0);
+    placeWeb(RR, 0.0, 2.9, -12.36, 1.6, 0);
 
-    placeSpider(R, -3.8, 2.4, -12.2, 1.8, Math.PI / 2, Math.PI / 2);
+    placeSpider(RR, -3.8, 2.4, -12.2, 1.8, Math.PI / 2, Math.PI / 2);
 
-    placeSpider(R, 0.3, 2.6, -12.34, 1.4, 0, Math.PI / 2);
+    placeSpider(RR, 0.3, 2.6, -12.34, 1.4, 0, Math.PI / 2);
 
-    hangSpider(R, 1.0, -9.8, 1.0, 1.2);
+    hangSpider(RR, 1.0, -9.8, 1.0, 1.2);
 
-    hangSpider(R, -0.6, -11.0, 0.7, 0.9);
+    hangSpider(RR, -0.6, -11.0, 0.7, 0.9);
 
     // ----------------------------------------------------
     // OUTSIDE ON THE TERRACE
@@ -618,7 +625,7 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
     // scarecrow watching the stairs
     {
         const sx = 9.5;
-        const sz = 6.5;
+        const sz = 8.0;
 
         R.box(m.wood, 0.1, 2.3, 0.1, sx, 0, sz);
 
@@ -644,39 +651,55 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
     }
 
     // rusty cot, broken chairs, rubble, papers
-    R.box(m.iron, 0.9, 0.05, 1.9, -9.5, 0.4, -6.5);
+    R.box(m.iron, 0.9, 0.05, 1.9, -9.5, 0.4, -9.0);
 
     for (const dx of [-0.4, 0.4]) {
         for (const dz of [-0.9, 0.9]) {
 
-            R.box(m.iron, 0.05, 0.4, 0.05, -9.5 + dx, 0, -6.5 + dz);
+            R.box(m.iron, 0.05, 0.4, 0.05, -9.5 + dx, 0, -9.0 + dz);
         }
     }
 
-    R.box(m.mattress, 0.85, 0.12, 1.8, -9.5, 0.45, -6.5, { rz: 0.05 });
+    R.box(m.mattress, 0.85, 0.12, 1.8, -9.5, 0.45, -9.0, { rz: 0.05 });
 
-    R.collider(1.0, 0.6, 2.0, -9.5, 0, -6.5);
+    R.collider(1.0, 0.6, 2.0, -9.5, 0, -9.0);
 
-    chair(R, 6.5, -2.5, true);
+    chair(R, 7.0, -8.0, true);
 
-    chair(R, -6.0, 5.5, true);
+    chair(R, -6.0, 8.0, true);
 
     chair(R, 4.0, 8.0 + DZ, false);      // (v54) was over the garden
 
+    // (v57) a free place on the terrace floor: not over the garden, not at its edge, not at the stair openings, not in the room
+    const spot = (x0, x1, z0, z1) => {
+        for (let k = 0; k < 40; k++) {
+            const x = x0 + rng() * (x1 - x0), z = z0 + rng() * (z1 - z0);
+            if (inVoid(x, z, 0.6)) continue;
+            if (Math.abs(x) > 10.6 && Math.abs(z) < 4.8) continue;
+            if (Math.abs(x) < 5.2 && z < -10.2 && z > -17.2) continue;
+            return [x, z];
+        }
+        return [-12, -18];
+    };
+
     for (let i = 0; i < 14; i++) {
+
+        const [px_, pz_] = spot(-13, 13, -18, 18);
 
         R.box(
             m.plaster, 0.1 + rng() * 0.25, 0.08, 0.1 + rng() * 0.25,
-            -13 + rng() * 26, 0, -14 + rng() * 28,
+            px_, 0, pz_,
             { ry: rng() * 6 }
         );
     }
 
     for (let i = 0; i < 12; i++) {
 
+        const [nx_, nz_] = spot(-13, 13, -18, 18);
+
         R.pln(
             m.note, 0.25, 0.32,
-            -13 + rng() * 26, 0.015, -13 + rng() * 26,
+            nx_, 0.015, nz_,
             { rx: -Math.PI / 2, rz: rng() * 6 }
         );
     }
@@ -759,7 +782,7 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
         // (v23) the keys lie somewhere different in every new game
         const ksp = () => (theCase() || {}).kspot || {};
         // all three places are built; only the one picked for THIS game is active (it changes with every new game)
-        [[-9.5, TERRACE_Y + 0.56, -6.5], [6.9, TERRACE_Y + 0.04, -2.2], [-5.6, TERRACE_Y + 0.04, 5.9]].forEach((S4, i) => {
+        [[-9.5, TERRACE_Y + 0.56, -9.0], [7.4, TERRACE_Y + 0.04, -7.7], [-5.6, TERRACE_Y + 0.04, 8.4]].forEach((S4, i) => {
             const k4 = keyMesh(0x7a5a30, S4[0], S4[1], S4[2], 0.5);
             addPickup(interaction, scene, { id: "key104", mesh: k4, x: S4[0], y: S4[1] + 0.06, z: S4[2], size: 0.8, active: () => (ksp().k104 || 0) === i });
         });
@@ -767,11 +790,11 @@ const ironM = getRustIronMaterial();   // (v34) rusted iron #594338 (dull: no bl
         // the roof: a stone holds down a page, and the key lies beside it
         const RY = TERRACE_Y + ROOF_Y;
 
-        [[2.3, -11.7], [-3.2, -8.1], [3.2, -8.6]].forEach((S1, i) => {
+        [[2.3, -11.7 + OZ], [-3.2, -8.1 + OZ], [3.2, -8.6 + OZ]].forEach((S1, i) => {
             const k1 = keyMesh(0xb08d3a, S1[0], RY + 0.12, S1[1], 1.1);
             addPickup(interaction, scene, { id: "key101", mesh: k1, x: S1[0], y: RY + 0.2, z: S1[1], size: 0.8, active: () => (ksp().k101 || 0) === i });
         });
-        const px = 1.3, pz = -11.4;
+        const px = 1.3, pz = -11.4 + OZ;
         const page = new THREE.Mesh(U.box, m.note);
         page.scale.set(0.24, 0.008, 0.32);
         page.position.set(px, RY + 0.115, pz);
@@ -796,9 +819,9 @@ id: "roof_page", kind: "letter", mesh: page, x: px, y: RY + 0.2, z: pz, size: 0.
     }
 
     // lanterns on poles (they flicker)
-    R.box(m.iron, 0.4, 0.1, 0.4, 1.9, 2.75, -7.15);
+    RR.box(m.iron, 0.4, 0.1, 0.4, 1.9, 2.75, -7.15);
 
-    bulb(R, 1.9, -7.15, false, "T", {
+    bulb(RR, 1.9, -7.15, false, "T", {
         y: 2.55, top: 2.75, color: 0xb4bfcc, light: 0xa4b4c8
     });
 
@@ -815,11 +838,12 @@ id: "roof_page", kind: "letter", mesh: page, x: px, y: RY + 0.2, z: pz, size: 0.
     });
 
     // webs + big spider by the door
-    placeWeb(R, -1.2, 2.5, -7.34, 1.2, 0);
+    placeWeb(RR, -1.2, 2.5, -7.34, 1.2, 0);
 
-    placeSpider(R, -1.3, 2.3, -7.34, 1.4, 0, Math.PI / 2);
+    placeSpider(RR, -1.3, 2.3, -7.34, 1.4, 0, Math.PI / 2);
 
     R.finish();
+    RR.finish();
 
     return R;
 }

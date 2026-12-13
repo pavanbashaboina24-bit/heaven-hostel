@@ -3619,7 +3619,7 @@ function buildGrass(R, rng) {
 
 if (x > 15 && Math.abs(z) < 2.4) continue;
         // (v24) no grass inside the kitchen, and the graveyard stays neat (no tall grass between the graves)
-        if (x > 16.8 && x < 25.2 && z > 16.8 && z < 23.2) continue;      // (v54) the kitchen moved 6.5 m east
+        if (x > -12.7 && x < -4.3 && z > 23.8 && z < 30.2) continue;      // (v56) the kitchen stands on the south side now
         if (x > -26 && x < -16.5 && z > -18 && z < 8 && rng() < 0.85) continue;
         const s = 0.5 + rng() * 0.7;
 
@@ -3687,7 +3687,7 @@ function buildMist(scene) {
 
     const e = E();
 
-    const rng = mulberry32(99);
+    const rng = mulberry32((Math.random() * 4294967296) >>> 0);   // (v57) the fog drifts differently every game
 
     for (let i = 0; i < 16; i++) {
 
@@ -3719,7 +3719,7 @@ function buildMist(scene) {
 
     // (v32) low ground fog inside the compound, along the wall and over the garden;
     // never over the path to the door, so doors and paths stay readable
-    const r2 = mulberry32(777);
+    const r2 = mulberry32((Math.random() * 4294967296) >>> 0);
 
     const want = IS_PHONE ? 6 : 10;
 
@@ -3896,22 +3896,22 @@ function buildNightLook(scene) {
 
     const F = S + 0.35;
 
-    gstrip(-F, -F, F, -F, 0, -1, 1.6);
+    gstrip(-F, -(F + DZ), F, -(F + DZ), 0, -1, 1.6);
 
     gstrip(-F, F + DZ, F, F + DZ, 0, 1, 1.6);
 
-    gstrip(-F, -F, -F, F + DZ, -1, 0, 1.6);
+    gstrip(-F, -(F + DZ), -F, F + DZ, -1, 0, 1.6);
 
-    gstrip(F, -F, F, -2.7, 1, 0, 1.6);
+    gstrip(F, -(F + DZ), F, -2.7, 1, 0, 1.6);
 
     gstrip(F, 2.7, F, F + DZ, 1, 0, 1.6);
 
     // the wall faces: [x0, z0, x1, z1, nx, nz]; the east face leaves the doorway free
     const FACES = [
-        [-14.75, -S, 14.75, -S, 0, -1],
+        [-14.75, -(S + DZ), 14.75, -(S + DZ), 0, -1],
         [-14.75, S + DZ, 14.75, S + DZ, 0, 1],
-        [-S, -14.75, -S, 14.75 + DZ, -1, 0],
-        [S, -14.75, S, -1.3, 1, 0],
+        [-S, -(14.75 + DZ), -S, 14.75 + DZ, -1, 0],
+        [S, -(14.75 + DZ), S, -1.3, 1, 0],
         [S, 1.3, S, 14.75 + DZ, 1, 0]
     ];
 
@@ -3942,9 +3942,9 @@ function buildNightLook(scene) {
 
     for (const s of [-1, 1]) {
 
-        side(-14.75, s > 0 ? S + DZ : -S, 1, 0, 0, s);          // north / south faces, west corner
-        side(14.75, s > 0 ? S + DZ : -S, -1, 0, 0, s);          // north / south faces, east corner
-        side(s * S, -14.75, 0, 1, s, 0);          // east / west faces, north corner
+        side(-14.75, s > 0 ? S + DZ : -(S + DZ), 1, 0, 0, s);          // north / south faces, west corner
+        side(14.75, s > 0 ? S + DZ : -(S + DZ), -1, 0, 0, s);          // north / south faces, east corner
+        side(s * S, -(14.75 + DZ), 0, 1, s, 0);          // east / west faces, north corner
         side(s * S, 14.75 + DZ, 0, -1, s, 0);          // east / west faces, south corner
     }
 
@@ -4053,13 +4053,14 @@ buildPorch(R, rng);
 
     buildProps(R, rng);
 
-    // (v54) the kitchen hut moved 6.5 m east: the building reaches further south now and covers its old place.
+        // (v56) the kitchen hut stands on the SOUTH side of the hostel now (x -12 .. -5, z 24.5 .. 29.5), its door opens onto
+    // the path that runs along the back of the hostel; nothing stands in front of the main door.
     // Everything of it is built inside two groups that carry the offset (the builder's group and a plain group for the doors).
     {
-        const KD = 6.5;
-        const KR = newBuilder(ctx, KD, 0, 0);
+        const KDX = -23, KDZ = 7;
+        const KR = newBuilder(ctx, KDX, 0, KDZ);
         const KS = new THREE.Group();
-        KS.position.set(KD, 0, 0);
+        KS.position.set(KDX, 0, KDZ);
         scene.add(KS);
         buildKitchen(KR, rng);
         buildKitchenExtras(KR, KS, collisionSystem, interaction);

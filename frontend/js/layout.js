@@ -25,7 +25,7 @@ export const BUILDING_X = 15;               // west / east outer walls (+-)
 // the open garden (a hole in every floor above it, the sky above it)
 export const VOID = { x0: -9.4, x1: 9.4, z0: -6.25, z1: 6.25 };
 export const WALK = 3.0;                    // width of the walkway north and south of the garden
-export const PIT = 0.28;                    // the garden lies this much below the ground floor
+export const PIT = 0.6;                     // the garden lies this much below the ground floor (2 feet)
 
 // is (x, z) inside the building footprint?
 export function inBuilding(x, z, margin) {

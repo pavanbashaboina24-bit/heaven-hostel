@@ -8,7 +8,7 @@ import { events } from "./events.js";
 import { DOOR_Z, DZ, BUILDING_Z0, BUILDING_Z1, inVoid } from "./layout.js";
 import { inventory } from "./inventory.js";
 import { taunt, speak } from "./ghostvoice.js";
-import { HATCH as CELLAR_HATCH, BOUNDS as CELLAR_BOUNDS, SPINE as CELLAR_SPINE, JUNC as CELLAR_JUNC, DOOR_A as CELLAR_DOOR_A, DOOR_B as CELLAR_DOOR_B,STEPS_X1 as CELLAR_STEPS_X1, CORR_END as CELLAR_CORR_END, stepsY as cellarStepsY } from "./cellarlayout.js";
+import { HATCH as CELLAR_HATCH, BOUNDS as CELLAR_BOUNDS, SPINE as CELLAR_SPINE, JUNC as CELLAR_JUNC, DOOR_A as CELLAR_DOOR_A, LINK as CELLAR_LINK, DOOR_B as CELLAR_DOOR_B,STEPS_X1 as CELLAR_STEPS_X1, CORR_END as CELLAR_CORR_END, stepsY as cellarStepsY } from "./cellarlayout.js";
 
 // ======================================================
 // THE GHOST OF HAVEN HOSTEL
@@ -197,7 +197,7 @@ const NAV = (function build() {
                 // (v55) the doors are on the walkways round the garden (z +-9.5); the lane IS the walkway
                 const T = add(x, side * DOOR_Z, fl, "door", { door: true });
                 const I1 = add(x, side * (DOOR_Z + 2.5), fl, "room");
-                const I2 = add(ROOM_CX[i], side * (DOOR_Z + 6), fl, "room");
+                const I2 = add(ROOM_CX[i], side * (DOOR_Z + (side === 1 && i === 1 ? 4.7 : 6)), fl, "room");      // (v56) Room 106: the stair cabinet stands further back
 
                 const locked = fl === 0 && side === -1 && (i === 0 || i === 3);
 
@@ -222,16 +222,15 @@ const NAV = (function build() {
             link(lane[fl]["-1"][k], mid);
             link(mid, lane[fl]["1"][k]);
             if (fl === 0) {
-                // on the ground floor the garden is open: the main path from end to end, round the fountain
+                // on the ground floor the garden is open: the main path from end to end
                 const g = (x, z) => add(x, z, 0, "hall", { ring: true, garden: true });
-                const g1 = g(Math.sign(ex) * 8.0, 0), g2 = g(Math.sign(ex) * 4.6, 0), g3 = g(Math.sign(ex) * 3.0, 0);
-                const g4 = g(Math.sign(ex) * 1.9, 1.7);
-                link(mid, g1); link(g1, g2); link(g2, g3); link(g3, g4);
-                                gardenEnd.push(g4);
+                                const g1 = g(Math.sign(ex) * 7.6, 0), g2 = g(Math.sign(ex) * 3.8, 0);
+                link(mid, g1); link(g1, g2);
+                gardenEnd.push(g2);
             }
         }
         if (fl === 0 && gardenEnd.length === 2) {
-            const gm = add(0, 1.9, 0, "hall", { ring: true, garden: true });
+            const gm = add(0, 0, 0, "hall", { ring: true, garden: true });
             link(gardenEnd[0], gm); link(gm, gardenEnd[1]);
         }
     }
@@ -303,11 +302,11 @@ link(y3, y5); link(y4, y6); link(y6, y7); link(y5, y8);
         for (let i = 0; i < S.length - 1; i++) link(S[i], S[i + 1]);
         link(y8, N[0]);
         // (v54) the kitchen moved east (x 17.5 .. 24.5): the way to the south path leads west of it, beside the hostel wall
-        const kn = add(21.0, 16.2, 0, "room", { yard: true });       // in front of the kitchen door
-        const kk = add(21.0, 20.0, 0, "room", { yard: true });       // inside the kitchen
-                const e1 = add(16.4, 17.5, 0, "room", { yard: true });
-        const e2 = add(16.4, 23.0, 0, "room", { yard: true });
-        link(y7, kn); link(kn, kk); link(y7, e1); link(e1, e2); link(e2, S[3]);
+                // (v56) the kitchen stands on the south side of the hostel (x -12 .. -5, door on its north side)
+        const kn = add(-7.9, 23.4, 0, "room", { yard: true });       // in front of the kitchen door (on the south path)
+        const kk = add(-8.0, 27.2, 0, "room", { yard: true });       // inside the kitchen
+        link(S[1], kn); link(kn, S[2]); link(kn, kk);
+        link(y7, S[4]);
     }
 
     // (the paths over the roof are found by probing the real collision world: see addCrossings)
@@ -715,10 +714,10 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
             const RY = 12 + 3.4;
             const rn = (x, z, y, type) => NAV.add(x, z, 3, type, { y, spiral: true, roof: true });
 
-            const lf = rn(5.6, -10.0, 12.0, "stair");
-            const l1 = rn(4.8, -10.0, 13.2, "stair");
-            const l2 = rn(4.5, -10.0, 14.4, "stair");
-            const l3 = rn(3.7, -10.0, RY, "stair");
+            const lf = rn(5.6, -13.4, 12.0, "stair");
+            const l1 = rn(4.8, -13.4, 13.2, "stair");
+            const l2 = rn(4.5, -13.4, 14.4, "stair");
+            const l3 = rn(3.7, -13.4, RY, "stair");
 
             let fb = null, fd = 1e9;
             for (const c of cell.values()) {
@@ -733,7 +732,7 @@ events.on("main-door-state", (open) => { if (open) inventory.setFlag("yard_free"
             const rcell = new Map();
             const rfree = (x, z) => { p.set(x, RY + EYE, z); return !this.cs.check(p, 0.35, EYE); };
             for (let x = -3.3; x <= 3.31; x += 1.1) {
-                for (let z = -11.9; z <= -8.1; z += 1.1) {
+                for (let z = -15.3; z <= -11.5; z += 1.1) {
                     if (rfree(x, z)) rcell.set(x.toFixed(1) + "," + z.toFixed(1), rn(x, z, RY, "hall"));
                 }
             }
@@ -1344,6 +1343,20 @@ if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) 
         return nearestNode(p.x, p.z, this.fl, null, this.gy);
     }
 
+    // (v57) HE WALKS ON THE GROUND, NEVER IN THE AIR: whatever the path graph says, his feet follow the real floor,
+    // step or stair tread under him.  He can fall to the ground at once, and climb at about stair speed.
+    groundSnap(dt) {
+        const pl = this.player;
+        if (!pl || typeof pl.getGroundHeight !== "function") return;
+        const pos = this.model.root.position;
+        const keepA = pl._groundIsStair, keepB = pl._groundSpiral;        // (the player's own state is not touched)
+        let g = pl.getGroundHeight(pos.x, pos.z, this.gy + 0.35);
+        pl._groundIsStair = keepA; pl._groundSpiral = keepB;
+        if (!isFinite(g)) return;                                          // no floor known here: keep the path height
+        if (this.gy > g + 0.02) this.gy = Math.max(g, this.gy - 14 * dt);
+        else if (this.gy < g - 0.02) this.gy = Math.min(g, this.gy + 7 * dt);
+    }
+
     // returns true when he has arrived
     advance(dt, speed, turn) {
 
@@ -1506,7 +1519,15 @@ if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) 
             this.blocked = 0;
         }
 
-        if (this.blocked > 3.5 && !this.stairing) {
+        if (this.blocked > 3.5 && this.stairing) {
+            this.blocked = 0;
+            this.stairing = null;
+            this.path = []; this.pathI = 0; this.dest = null;
+            this.needUnstick = true;
+            return true;
+        }
+
+        if (this.blocked > 2.6 && !this.stairing) {
             // truly stuck: drop this destination (he will choose another)
             this.blocked = 0;
             this.path = [];
@@ -1544,6 +1565,7 @@ if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) 
             this.gy += (targetY - this.gy) * Math.min(1, dt * 6);
         }
 
+        this.groundSnap(dt);
         pos.y = this.gy;
 
         this.speed = Math.hypot(nx - this.prevX, nz - this.prevZ) / Math.max(dt, 1e-4);
@@ -1640,9 +1662,34 @@ if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) 
     // destination at the same place, he is put on the nearest free spot of the map
     // (never in front of your eyes: then he simply fades away and appears somewhere else).
     // ------------------------------------------------------------------
+    // (v57) the nearest place where he fits, within r metres (rings of 0.25 m); null when there is none
+    nearestFree(x, z, r) {
+        for (let d = 0.25; d <= r; d += 0.25) {
+            const steps = Math.max(8, Math.round(d * 16));
+            for (let k = 0; k < steps; k++) {
+                const a = (k / steps) * Math.PI * 2 + d;
+                const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+                if (this.free(px, pz)) return { x: px, z: pz };
+            }
+        }
+        return null;
+    }
+
     unstick(why) {
 
         const pos = this.model.root.position;
+
+        // (v57) first the small cure: if he stands inside something, step him out to the nearest free place (a metre or two:
+        // nobody sees it as a jump), then let him choose a new way
+        if (!this.free(pos.x, pos.z)) {
+            const f = this.nearestFree(pos.x, pos.z, 1.8);
+            if (f) {
+                pos.x = f.x; pos.z = f.z;
+                this.path = []; this.pathI = 0; this.dest = null; this.blocked = 0; this.stairing = null;
+                this.pause = 0.2;
+                return;
+            }
+        }
 
         this.stuckCount = (this.stuckCount || 0) + 1;
 
@@ -1708,7 +1755,7 @@ if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) 
         // standing still on purpose is fine (listening, staring, checking, knocking ...)
         const idle = this.pause > 0 || this.linger > 0 || this.checking || this.idle || this.state === "statue" || this.state === "stand" ||
             this.state === "unplaced" || this.state === "kill" || this.state === "cellar" || this.suspended ||
-            this.stairing || this.waitT > 0 || this.stalk || this.knock || this.watch || this.feint;
+            this.waitT > 0 || this.stalk || this.knock || this.watch || this.feint;
 
         const moved = Math.hypot(pos.x - wd.x, pos.z - wd.z);
 
@@ -1720,7 +1767,7 @@ if (Math.abs(p.x) < 15.2 && p.z > BUILDING_Z0 - 0.2 && p.z < BUILDING_Z1 + 0.2) 
 
         wd.t += dt;
 
-        if (wd.t > 14) { wd.t = 0; this.unstick("no progress in state " + this.state); }
+        if (wd.t > 6) { wd.t = 0; this.unstick("no progress in state " + this.state); }
     }
 
     openDoor(dd, open) {
@@ -3659,7 +3706,7 @@ update(dt, t) {
                     // every now and then he CRAWLS along the floor (never right next to you, never on the stairs)
                     const dp = Math.hypot(this.camera.position.x - pos.x, this.camera.position.z - pos.z);
 
-                    this.gait = (Math.random() < 0.05 * L.scare && dp > 16 && !this.stairing && this.mercy <= 0) ? "crawl" : "walk";
+                    this.gait = (Math.random() < 0.2 * L.scare && dp > 9 && !this.stairing && this.mercy <= 0) ? "crawl" : "walk";   // (v57) often on all fours
 
                     if (this.path.length === 0 && !this.dest) this.pause = 0.4;
                 }
@@ -4112,7 +4159,7 @@ update(dt, t) {
         {
             // (v51) he walks the way you walked: steps -> tunnel -> junction room -> (door) -> your room
             const route = CELLAR_SPINE.slice(1).map((s) => ({ x: s.x, z: s.z, door: null }));
-            if (c.x > CELLAR_JUNC.x1 + 0.1) route.push({ x: CELLAR_DOOR_A.x - 0.4, z: CELLAR_DOOR_A.z, door: "A" }, { x: CELLAR_DOOR_A.x + 0.7, z: CELLAR_DOOR_A.z, door: null });
+            if (c.x > CELLAR_JUNC.x1 + 0.1) route.push({ x: CELLAR_DOOR_A.x - 0.4, z: CELLAR_DOOR_A.z, door: "A" }, { x: CELLAR_DOOR_A.x + 0.7, z: CELLAR_DOOR_A.z, door: null }, { x: CELLAR_LINK.x1 + 0.6, z: CELLAR_DOOR_A.z, door: null });
             else if (c.z > CELLAR_JUNC.z1 + 0.1) route.push({ x: CELLAR_DOOR_B.x, z: CELLAR_DOOR_B.z - 0.4, door: "B" },{ x: CELLAR_DOOR_B.x, z: CELLAR_DOOR_B.z + 0.7, door: null }, { x: CELLAR_CORR_END.x, z: CELLAR_CORR_END.z, door: null });
             cv.i = Math.min(cv.i || 0, route.length);
             let tx = c.x, tz = c.z;

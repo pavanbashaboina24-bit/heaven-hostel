@@ -2,13 +2,13 @@
 // HINT  (v30)  -  a question box that knows the whole game
 //
 //   A HINT button sits at the top-left of the screen (computer: also the H key).
-//   1. you press it: the game stands still and there is ONE search bar: ask anything about the game
-//   2. the game answers from the information stored about THIS game: the gate, the door, every key,
-//      every puzzle (where / how / the answer if you ask for it), every clue paper, every room,
-//      the ghost, the controls, the story and the ending.
-//      If it is not in that information it says so.
+//   1. you press it: the game stands still and the hint box shows a HINT about the NEXT thing to do
+//      (the next clue paper or the next puzzle). It is only a hint, never the whole answer.
+//   2. "ANOTHER HINT" gives a little more each time (3 steps), then it repeats the last one.
 //
-//   (v54) the advertisement video was removed: the hint box opens at once.
+//   (v54) the advertisement video was removed.
+//   (v56) the search bar is gone: the game now tells you the next clue (paper or room clue) INDIRECTLY.
+//         It says the floor / the side / the kind of place, never the room number or the answer.
 // ======================================================
 import { inventory } from "./inventory.js";
 import { story, ALL } from "./story.js";
@@ -251,7 +251,7 @@ E("read", [g(4, "read|reading|paper again|forgot|forgotten|cant remember"), g(1,
 E("sit", [g(4, "sit|sitting|chair|sleep"), g(1, "how|can|where")], () => "Press C to sit (SIT on a phone). Press it again to stand.");
 E("light", [g(4, "flashlight|torch|light|lamp|dark|lantern"), g(1, "how|where|turn|on|off|use|can")], () => "Press F for the flashlight (LIGHT on a phone). The hostel is dark, so use it in the corridors; the lit bulbs in some rooms and on the terrace help too.");
 E("save", [g(4, "save|saving|continue|load|resume|progress saved|menu|quit|pause|restart|new game"), g(1, "how|where|can|game")], () => "The game saves by itself after every puzzle. Press Esc (the II button on a phone) to pause; 'Save & Main Menu' saves and leaves. On the main menu press Continue to carry on. A new game makes new rooms and new answers. You can type your name on the main menu: the ghost may call you by it.");
-E("hint", [g(4, "hint|hints|advert|ad|video"), g(1, "what|how|why|button|use|work")], () => "The HINT button (or H) pauses the game and opens a search bar: you can ask anything about the game in the search bar: where a key or a clue is, how to solve a puzzle, what to do next, or the story.");
+E("hint", [g(4, "hint|hints|advert|ad|video"), g(1, "what|how|why|button|use|work")], () => "The HINT button (or H) pauses the game and shows a hint about the next thing to do. It never gives the whole answer. ANOTHER HINT tells a little more, up to three steps.");
 
 // ---- story ----
 E("story_hostel", [g(4, "christian|hindu|religion|other hostel|college|why ramu|ramu stay"), g(1, "why|what|ramu|hostel")], () => "Heaven Hostel was a Christian hostel. Ramu was a Hindu, but there was no other hostel near his college, so it was the only roof he had.");
@@ -299,6 +299,99 @@ export function answer(raw) {
 }
 
 // ======================================================
+// THE INDIRECT HINT  (v56)
+// ======================================================
+const FLOOR_OF = { 1: "ground floor", 2: "first floor", 3: "second floor" };
+const PAPERS_OF = {
+    drawer: ["names"], cipher: ["cipher", "postcard"], book: ["bookNote"], fuse: ["card1", "card2"],
+    radio: ["stations", "draft"], keys: ["k1", "k2"], rat: ["cheese"], lever: ["handle"],
+    cellar: ["cellarNote"], candles: ["d1", "d2", "d3"]
+};
+const PLACE_HINT = {
+    drawer: ["Visitors were received on the ground floor, near the front. A desk there keeps a drawer shut with a code.", "The code is built from a room number and a count of crossed-out names.", "Look for a list of names scratched or written somewhere in the bedrooms."],
+    cipher: ["A locked trunk stands at the foot of a bed in a bedroom on the first floor.", "Its lock does not want numbers: it wants a word.", "A notebook page and a postcard together tell you the word."],
+    book: ["On the ground floor, in the covered walk round the garden, an old bookcase stands between two doors.", "One book among the others is the one that matters. Its colour is what counts.", "A warden's note tells you the colour."],
+    fuse: ["High up in the open air, in a small room on the terrace, an old panel waits beside the door.", "Some of its switches must point up, all the others down.", "Two electrician's cards show which."],
+    radio: ["An old radio sits on the desk where visitors were received (ground floor, front).", "It must be tuned to one exact number on its dial.", "A card with radio stations and a boy's draft letter give the number."],
+    keys: ["Behind the desk where visitors were received, a board of keys hangs on the wall.", "You must take the key of one particular room.", "Two warden's lists tell you whose room it is and how the rooms are counted."],
+    rat: ["Low on a wall in the covered walk round the garden (ground floor, north side), something small lives in a hole.", "It is hungry. Something it likes lies in one of the rooms.", "Put the food where the rat can come out."],
+    lever: ["In the owner's room on the terrace a lever on the back wall is broken.", "Its handle is missing: it lies in a room that is locked.", "The key of that room is up on the terrace, in the open air."],
+    cellar: ["Under a room on the ground floor (south side) there is a cabinet with a padlocked door.", "Behind it steps go down into the dark, to a tunnel and rooms far below.", "At the end, a tin box keeps its secret."],
+    candles: ["All the other puzzles must be done first. The last one is in the owner's room on the terrace.", "Seven registers stand on a shelf there. Their order matters.", "A boy's diary pages (three of them) tell the order."]
+};
+const KEY_AREA = {
+    stairs: ["The cellar key lies where people climb: near the stairs.", "Near the foot of the steps on the left side of the hostel (west)."],
+    reception: ["The cellar key lies where visitors were received, near the front.", "On or around the reception desk."],
+    terrace: ["The cellar key lies high up, in the open air.", "On the terrace of the hostel."],
+    roof: ["The cellar key lies high up, on top of something on the terrace.", "On the roof of the little room on the terrace."]
+};
+const gotPaper = (k) => { try { for (const id of inventory.items) if (id === k || String(id).endsWith("_" + k) || String(id).endsWith(k)) return true; } catch (e) { /* no bag */ } return false; };
+function areaOf(key) {
+    try {
+        const m = /^f(\d)r(\d)$/.exec(theCase().rooms[key]);
+        if (!m) return null;
+        return { floor: FLOOR_OF[+m[1]] || "another floor", side: +m[2] <= 4 ? "north" : "south" };
+    } catch (e) { return null; }
+}
+// -> [stage key, [step 1, step 2, step 3]]
+function hintStage() {
+    if (!flag("gate_broken")) return ["gate", [
+        "You are outside the gate and it is chained. Look around outside: something heavy lies near the road.",
+        "A big grey stone. Bare hands will not open a chain.",
+        "Pick it up (E), walk to the gate and use it there."]];
+    if (!flag("main_unlocked")) {
+        if (!has("main_key")) return ["mainkey", [
+            "You are locked in. The key of the front door is not inside the hostel: it is hidden somewhere in the yard inside the gate. A paper in front of the main door is worth reading.",
+            "It hides inside or under things that people leave outside: something old at the back, something for water, something for letters, something that holds things in the corner.",
+            "Press E on the likely things in the yard to search them: a pot, a mailbox, a crate, a bucket, the well, a grave mound, the kitchen cupboard."]];
+        return ["maindoor", ["You hold the iron key. Go back to the front door of the hostel.", "Press E at the door.", "Press E at the door."]];
+    }
+    const id = story.next();
+    if (id) {
+        const n = solvedCount();
+        if (n === 0 && !flag("clue_start")) {
+            const a = areaOf("ramuNote");
+            return ["start", [
+                "Everything begins with a boy's folded note. It lies in a bedroom" + (a ? " on the " + a.floor : "") + ".",
+                a ? "Rooms on the " + a.side + " side of the garden, " + a.floor + ". The note tells you where to begin." : "Search the bedrooms.",
+                "Check the furniture of those rooms one by one (desks, beds, shelves). A paper lies on one of them."]];
+        }
+        if (id === "cellar" && !has("cellar_key") && !flag("cellar_unlocked")) {
+            const sp = KEY_AREA[inventory.keySpot] || ["The cellar key is hidden somewhere in the hostel.", "Search the places where people work, wait or climb."];
+            return ["cellarkey", [sp[0], sp[1], "Search the furniture there (press E on desks, shelves and chests)."]];
+        }
+        // the first clue paper of this puzzle that is not in the bag yet
+        const miss = (PAPERS_OF[id] || []).find((k) => !gotPaper(k));
+        if (miss) {
+            const a = areaOf(miss);
+            if (a) return ["paper_" + id + "_" + miss, [
+                "The next puzzle needs a clue paper that you have not found yet. It lies in a bedroom on the " + a.floor + ".",
+                "Rooms on the " + a.side + " side of the garden, on the " + a.floor + ".",
+                "It lies on a piece of furniture or in it: a desk, a bed, a trunk, a shelf. Search the rooms on that side one by one."]];
+        }
+        const ph = PLACE_HINT[id] || ["Think about what you have read in the papers.", "Which place did they mention?", "Go there."];
+        return ["puz_" + id, ph];
+    }
+    if (!flag("letter_found")) return ["letter", [
+        "All ten puzzles are done. Ramu's last letter is hidden outside, in the yard.",
+        "It is sewn inside something that swings, under a dead tree.",
+        "You need something sharp from the owner's room on the terrace."]];
+    if (!flag("room_entered")) return ["grave", [
+        "You hold the letter. The way to Ramu's room starts in the old graveyard behind the hostel, on the west side.",
+        "Something flat lies in the ground there, like a door.",
+        "Press E on it and go down the steps."]];
+    return ["end", ["Ramu's bed is waiting. You have the letter.", "Stand near the bed and press E.", "Press E near the bed."]];
+}
+let hintKey = "", hintLevel = 0;
+export function hintLines() { return currentHint(); }       // (for the tests)
+function currentHint() {
+    let st;
+    try { st = hintStage(); } catch (e) { st = ["none", ["Look around. Read every paper again (B opens the bag).", "Try the places you have not searched yet.", "Walk through every floor once."]]; }
+    if (st[0] !== hintKey) { hintKey = st[0]; hintLevel = 0; }
+    return st[1];
+}
+
+// ======================================================
 // THE SCREEN
 // ======================================================
 const CSS =
@@ -317,7 +410,10 @@ const CSS =
     "#hh-hint input:focus{border-color:#e8c36a;box-shadow:0 0 0 2px rgba(232,195,106,.18)}" +
     "#hh-hint .go{padding:14px 20px;border:1px solid #c9a24a;background:#3a2c12;color:#f0d68a;border-radius:8px;font:700 14px var(--text-font,Georgia,serif);letter-spacing:.1em;cursor:pointer;user-select:none}" +
     "#hh-hint .out{display:none;margin-top:14px;max-height:56vh;overflow-y:auto;background:rgba(18,14,9,.92);border:1px solid #4a3f2a;border-radius:8px;padding:12px 14px;font-size:15px;line-height:1.55;white-space:pre-wrap;color:#e6dcc0}" +
-    "#hh-hint .out .q{color:#e8c36a;margin-bottom:6px}";
+    "#hh-hint .out .q{color:#e8c36a;margin-bottom:6px}" +
+    "#hh-hint .ttl{font-size:20px;letter-spacing:.3em;color:#e8c36a;text-align:center;margin-bottom:14px}" +
+    "#hh-hint .ask .row{justify-content:center;margin-top:16px}" +
+    "#hh-hint .step{text-align:center;margin-top:10px;font-size:12px;letter-spacing:.12em;color:#9a8a68}";
 
 function build() {
     const st = document.createElement("style");
@@ -333,41 +429,30 @@ function build() {
     box.id = "hh-hint";
     box.innerHTML =
         '<div class="x">&#10005; Close</div>' +
-        '<div class="ask"><div class="row"><input type="text" maxlength="200" placeholder="Ask anything about the game..." autocomplete="off" autocapitalize="off" spellcheck="false">' +
-        '<div class="go">ASK</div></div><div class="out"></div></div>';
+        '<div class="ask"><div class="ttl">&#128161; HINT</div><div class="out"></div>' +
+        '<div class="row"><div class="go">ANOTHER HINT</div></div><div class="step"></div></div>';
     document.body.appendChild(box);
     box.querySelector(".x").addEventListener("click", close);
-    const input = box.querySelector("input"), out = box.querySelector(".out");
-    const ask = () => {
-        const q = input.value.trim();
-        if (!q) return;
-        let a;
-        try { a = answer(q); } catch (e) { a = "That is not in my information."; }
-        out.style.display = "block";
-        out.innerHTML = '<div class="q">' + esc(q) + "</div>" + esc(a);
-        out.scrollTop = 0;
-        input.select();
-    };
-    box.querySelector(".go").addEventListener("click", ask);
-    // the game never sees what is typed here
-    for (const ev of ["keydown", "keyup", "keypress"]) {
-        input.addEventListener(ev, (e) => {
-            e.stopPropagation();
-            if (ev === "keydown") {
-                if (e.key === "Enter") { e.preventDefault(); ask(); }
-                else if (e.key === "Escape") { e.preventDefault(); close(); }
-            }
-        });
-    }
+    box.querySelector(".go").addEventListener("click", () => { hintLevel++; showHint(); });
+    document.addEventListener("keydown", (e) => {
+        if (state === "ask" && e.key === "Escape") { e.preventDefault(); close(); }
+    });
 }
 function esc(s) { return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
 
+function showHint() {
+    const lines = currentHint();
+    if (hintLevel > lines.length - 1) hintLevel = lines.length - 1;
+    box.querySelector(".out").innerHTML = esc(lines[hintLevel]);
+    box.querySelector(".step").textContent = "Hint " + (hintLevel + 1) + " of " + lines.length;
+    box.querySelector(".go").style.opacity = hintLevel >= lines.length - 1 ? "0.4" : "1";
+}
+
 function showAsk() {
     state = "ask";
-    box.querySelector(".ask").style.display = "flex";
-    box.querySelector(".out").style.display = "none";
-    box.querySelector("input").value = "";
-    setTimeout(() => { try { box.querySelector("input").focus(); } catch (e) { /* ignore */ } }, 80);
+    const out = box.querySelector(".out");
+    out.style.display = "block";
+    showHint();
 }
 
 export function open() {

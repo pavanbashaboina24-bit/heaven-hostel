@@ -960,6 +960,8 @@ function initGrain() {
 
     const draw = () => {
 
+        if (document.body.classList.contains("playing")) return;      // (v57) not while playing
+
         for (let i = 0; i < img.data.length; i += 4) {
 
             const v = Math.random() * 255;
